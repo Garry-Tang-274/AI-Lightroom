@@ -14,7 +14,7 @@ AI Lightroom 是一款 Windows 桌面照片编辑器，提供非破坏性的传�
 
 ![AI Lightroom interface / AI Lightroom 界面](docs/assets/application-shell.png)
 
-**Start here / 使用入口:** [Windows release](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) · [Manual and text-guided workflows / 手动与文字调色](docs/EDITING_WORKFLOWS.md) · [中文指南](docs/GETTING_STARTED_zh-CN.md)
+**Start here / 使用入口:** [Windows release](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) · [Edit a sunset series / 同一场日落，三张照片](docs/EDITING_WORKFLOWS.md) · [中文指南](docs/GETTING_STARTED_zh-CN.md)
 
 Version **1.2.0 — Photo Sets & Reusable Looks** adds multi-photo navigation, saved grading recipes, changed-parameter review, visible AI stages and elapsed time, EXIF privacy controls, and faster CPU rendering. See [release notes / 发布说明](docs/RELEASE_1_2.md).
 
@@ -37,7 +37,7 @@ Version **1.2.0 — Photo Sets & Reusable Looks** adds multi-photo navigation, s
 - Provider registry: JarvisArt Local GGUF, Gemini, OpenAI, Qwen/DashScope, DeepSeek text adjustments, Custom OpenAI-compatible API, and Offline Mock.<br>
   Provider 注册表包括 JarvisArt Local GGUF、Gemini、OpenAI、Qwen/DashScope、DeepSeek 文本增量、Custom OpenAI-compatible API 与 Offline Mock。
 - Cloud safeguards: no automatic retry, one cloud request per user action by default, and a local daily safety limit.<br>
-  云端安全措施：默认不自动重试、一次用户操作最多发起一次云端请求，并提供本地每日安全上限。
+  云端请求不自动重试。默认每次操作最多请求一次，另有本地每日安全上限。
 
 ## Installation / 安装
 
@@ -129,14 +129,14 @@ Choose **Custom / OpenAI-compatible API** in Settings and supply a Provider Name
 
 - The editor works with no API key.<br>
   不配置 API Key 也可完整使用编辑器。
-- Cloud calls send only a configured capped JPEG preview and edit state, never the original full-resolution image.<br>
-  云端调用只发送受尺寸限制的 JPEG 预览和编辑状态，绝不发送原始全分辨率照片。
+- Cloud requests can include your instruction, editing state and recent edit history. Visual requests add a size-limited JPEG preview, not the original file. Some text adjustments skip the image.<br>
+  云端请求可能包含指令、编辑状态和近期编辑记录。视觉请求另附尺寸受限的 JPEG 预览，不发送原始文件。有些文字增量调整不附图片。
 - Real local JarvisArt and Offline Mock do not use the cloud budget manager. Mock is a blocked development fixture, not an image-analysis option.<br>
   真实本地 JarvisArt 与 Offline Mock 不使用云端预算管理器。Mock 是被阻止的开发固定样例，不是图像分析选项。
 - API keys are stored separately in Windows Credential Manager (environment variables can override them), never in project configuration, logs, release packages, or source control.<br>
   API Key 单独存储在 Windows Credential Manager 中（可由环境变量覆盖），绝不写入项目配置、日志、发布包或版本控制。
-- A cancelled cloud request may already have reached the provider and may count as one call.<br>
-  被取消的云端请求可能已经到达服务商，仍可能计为一次调用。
+- If you enable reinspection, the model can request one additional check with an updated preview. A cancelled request may still be billed.<br>
+  开启复检后，模型可额外请求一次检查，并附上更新后的预览。取消已发出的请求仍可能计费。
 - AI shows the observed processing stage and elapsed time, not a guessed completion percentage. Cancelled results are not applied; a local model may continue running until its current request finishes.<br>
   AI 显示实际处理阶段与已用时间，不猜测完成百分比。取消后不应用结果；本地模型可能仍会继续执行已经发出的请求。
 - Before sharing a photo, use **Settings → Performance & Export → Export EXIF** to turn off **保留拍摄信息（可能含 GPS 位置） / Keep photographic information (may include GPS)**. It is enabled by default; disabling it omits photographic EXIF, including GPS, from new exports.<br>
