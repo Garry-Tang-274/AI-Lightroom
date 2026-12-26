@@ -6,6 +6,7 @@ from PIL import Image
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from app.core.editor_state import EditorState, MaskLayer, WatermarkLayer, MaskType
+from app.core.looks import mix_adjustments
 from app.core.recipes import RecipeLibrary
 from app.ui.main_window import MainWindow
 from app.utils.config import SettingsManager
@@ -95,6 +96,24 @@ def test_recipe_is_persistent_not_a_photo_or_clipboard_dump():
         lib.save("街拍", target)
     second.remove("街拍")
     assert not lib.names()
+
+
+@pytest.mark.parametrize("process", ["classic", "photo"])
+def test_dusk_recipe_amount_uses_portrait_exposure_and_process(process):
+    recipes = RecipeLibrary(SettingsManager().store)
+    sky = EditorState(basic={"exposure": -.4})
+    recipes.save("暮色", sky)
+    portrait = EditorState(process_version=process, basic={"exposure": .6})
+    portrait.transform.rotate = -2
+    portrait.masks.append(MaskLayer(name="face", type=MaskType.RADIAL_GRADIENT))
+    graded = recipes.apply("暮色", portrait)
+    for percent, exposure in [(0, .6), (60, 0), (100, -.4), (150, -.9)]:
+        result = mix_adjustments(portrait, graded, percent)
+        assert result.basic.exposure == pytest.approx(exposure)
+        assert result.process_version == process
+        assert result.transform == portrait.transform and result.masks == portrait.masks
+    assert portrait.basic.exposure == .6
+    assert recipes.apply("暮色", portrait).basic.exposure == -.4
 
 
 def test_recipe_application_one_undo_no_empty_repeats(qtbot, tmp_path):
