@@ -4,7 +4,7 @@ AI Lightroom 同时提供安装包与 ZIP 绿色版。两者包含相同的应�
 
 ## 推荐：使用安装包
 
-下载 Release 中名称类似 `AI-Lightroom-<版本>-Setup.exe` 的文件：
+在 [GitHub 正式发布页](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) 下载 `AI-Lightroom-<版本>-Setup.exe`。标有 **Source code** 的是源代码，不是 Windows 程序。
 
 1. 双击运行，选择安装位置。默认安装到当前 Windows 用户的本地程序目录，不要求管理员权限。
 2. 安装向导可创建桌面快捷方式；图标为 AI Lightroom 的应用图标。
@@ -27,13 +27,15 @@ AI Lightroom 同时提供安装包与 ZIP 绿色版。两者包含相同的应�
 
 当前公开安装包尚未使用商业代码签名证书，因此第一次运行时 Windows 可能显示 SmartScreen 提示。只应从本项目 GitHub Release 下载，确认仓库地址、版本号和 Release 附件名称。发现签名、哈希或来源异常时，不要继续运行。
 
-## 给开发者重新生成安装包
-
-项目使用 Inno Setup 生成按用户安装的安装包：
+以 1.3.0 为例，在同一发布页下载 `AI-Lightroom-1.3.0-SHA256SUMS.txt`。在下载目录打开 PowerShell，根据下载的文件执行对应一行：
 
 ```powershell
-.\scripts\build_windows.ps1
-.\scripts\build_installer.ps1 -Version 1.0.2
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\AI-Lightroom-1.3.0-Setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\AI-Lightroom-1.3.0-windows-x64.zip'
 ```
 
-生成文件位于 `releases\AI-Lightroom-1.0.2-Setup.exe`。脚本会检查是否先有可用的 PyInstaller 输出；不会把 `.env`、Windows 凭据、用户照片或 JarvisArt 模型收入安装包。
+打开校验文件，找到同名文件所在行，对比全部 64 位字符，字母不区分大小写。结果一致表示文件与校验清单相符，不等于验证了发布者身份。如果不一致，请勿运行。
+
+## 给开发者重新生成安装包
+
+安装 Inno Setup 6，按当前源码版本的[打包指南](BUILDING_zh-CN.md)操作。安装包生成在 `releases\AI-Lightroom-<版本>-Setup.exe`。

@@ -2,11 +2,11 @@
 
 [简体中文](INSTALLER_zh-CN.md)
 
-AI Lightroom is released as a per-user Windows installer and a portable ZIP. Both contain the same app. Neither package includes API keys, photos, local models, caches, or watermark assets.
+AI Lightroom is released as a per-user Windows installer and a portable ZIP. Both contain the same app. Neither package includes API keys, user photos, local models, caches or personal watermarks.
 
 ## Recommended: installer
 
-Download `AI-Lightroom-<version>-Setup.exe` from GitHub Releases.
+Download `AI-Lightroom-<version>-Setup.exe` from [GitHub Releases](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest). The **Source code** archives are not the Windows app.
 
 1. Run the installer and choose an installation directory. The default is under the current user's local programs directory and does not require administrator access.
 2. The wizard can create a desktop shortcut with the current AI Lightroom icon.
@@ -23,13 +23,15 @@ Download `AI-Lightroom-<version>-windows-x64.zip`, extract it fully to a writabl
 
 The public installer is not commercially code-signed yet. SmartScreen may show an unknown-publisher notice on first use. Download only from the official GitHub Release and check repository, version, and attachment name. If a hash, source, or signature appears unexpected, do not run the file.
 
-## Build an installer from source
-
-The project uses Inno Setup for per-user installation:
+For 1.3.0, download `AI-Lightroom-1.3.0-SHA256SUMS.txt` from the same release. Open PowerShell in the download folder and run the line for your file:
 
 ```powershell
-.\scripts\build_windows.ps1
-.\scripts\build_installer.ps1 -Version 1.0.2
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\AI-Lightroom-1.3.0-Setup.exe'
+Get-FileHash -Algorithm SHA256 -LiteralPath '.\AI-Lightroom-1.3.0-windows-x64.zip'
 ```
 
-The result is `releases\AI-Lightroom-1.0.2-Setup.exe`. Build scripts refuse to include `.env`, Windows credentials, user photos, or JarvisArt model weights.
+Compare all 64 characters of the hash with the line for that filename, ignoring letter case. A match confirms file integrity against that list, not the publisher's identity. If it differs, do not run the download.
+
+## Build an installer from source
+
+Install Inno Setup 6 and follow [the build guide](BUILDING.md) for the version you checked out. The installer is written to `releases\AI-Lightroom-<version>-Setup.exe`.
