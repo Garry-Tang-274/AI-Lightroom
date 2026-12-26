@@ -45,7 +45,10 @@ def test_manual_slider_updates_the_shared_editor_state(qtbot, tmp_path):
 
 def test_mask_layer_ui_and_state_stay_synchronized(qtbot, tmp_path):
     source = tmp_path / "mask-source.png"
-    Image.new("RGB", (300, 180), (90, 140, 200)).save(source)
+    # A sky selection needs a boundary; a single flat blue swatch has none.
+    photo = Image.new("RGB", (300, 180), (90, 140, 200))
+    photo.paste((108, 92, 74), (0, 90, 300, 180))
+    photo.save(source)
     window = MainWindow()
     qtbot.addWidget(window)
     window.open_image(str(source))
@@ -55,6 +58,21 @@ def test_mask_layer_ui_and_state_stay_synchronized(qtbot, tmp_path):
     assert window.mask_panel.selected_mask_id == layer.id
     window._set_local_adjustment(layer.id, "exposure", -0.4)
     assert window.state.masks[0].adjustments.exposure == -0.4
+
+
+def test_uniform_blue_does_not_invent_a_horizon_but_classic_remains_compatible(qtbot, tmp_path):
+    source = tmp_path / "flat.png"
+    Image.new("RGB", (300, 180), (90, 140, 200)).save(source)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.open_image(str(source))
+    window._create_mask("sky")
+    assert not window.state.masks and not window.history.can_undo
+    assert "未能可靠识别" in window.statusBar().currentMessage()
+    window._set_process("classic")
+    window._create_mask("sky")
+    assert len(window.state.masks) == 1
+    assert window.mask_panel.selected_mask_id == window.state.masks[0].id
 
 
 def test_offline_mock_is_blocked_before_it_can_update_visible_state(qtbot, tmp_path, monkeypatch):

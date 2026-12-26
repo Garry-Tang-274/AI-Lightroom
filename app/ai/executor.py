@@ -197,7 +197,8 @@ def _resolve_mask(
     target = refs.get(reference, reference)
     if reference == "selected" and selected_mask_id:
         target = selected_mask_id
-    for layer in state.masks:
-        if layer.id == target or layer.name == target:
-            return layer
-    return None
+    # An editable display name must not shadow another layer's stable ID.
+    by_id = next((layer for layer in state.masks if layer.id == target), None)
+    if by_id is not None or (reference == "selected" and selected_mask_id):
+        return by_id
+    return next((layer for layer in state.masks if layer.name == target), None)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import cv2
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap
@@ -10,6 +11,8 @@ class ImageView(QGraphicsView):
     zoom_changed = Signal(float)
     brush_stroke_finished = Signal(object, float)
     open_requested = Signal()
+    gray_picked = Signal(float, float)
+    picker_cancelled = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -19,6 +22,12 @@ class ImageView(QGraphicsView):
         self._mask_overlay_item = QGraphicsPixmapItem()
         self._mask_overlay_item.setZValue(10)
         self._scene.addItem(self._mask_overlay_item)
+        self._clipping_item = QGraphicsPixmapItem()
+        self._clipping_item.setZValue(5)
+        self._scene.addItem(self._clipping_item)
+        self._clipping = False
+        self._picker = False
+        self._display_pixels = None
         self.setScene(self._scene)
         self.setBackgroundBrush(QColor("#13171c"))
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
@@ -57,6 +66,8 @@ class ImageView(QGraphicsView):
         self._logical_size = logical_size or (width, height)
         self._pixmap_item.setPixmap(QPixmap.fromImage(image))
         self._pixmap_item.setScale(self._logical_size[0] / width)
+        self._display_pixels = contiguous
+        self._refresh_clipping()
         self._scene.setSceneRect(QRectF(0, 0, *self._logical_size))
         self._has_image = True
         self.open_button.hide()
@@ -67,6 +78,8 @@ class ImageView(QGraphicsView):
     def clear_image(self) -> None:
         self._pixmap_item.setPixmap(QPixmap())
         self._mask_overlay_item.setPixmap(QPixmap())
+        self._clipping_item.setPixmap(QPixmap())
+        self._display_pixels = None
         self._has_image = False
         self._logical_size = None
         self._comparison_pixmap = QPixmap()
@@ -117,6 +130,7 @@ class ImageView(QGraphicsView):
             painter.restore()
 
     def set_mask_overlay(self, mask: np.ndarray | None) -> None:
+        self._clipping_item.setVisible(mask is None)
         if mask is None:
             self._mask_overlay_item.setPixmap(QPixmap())
             return
@@ -128,6 +142,37 @@ class ImageView(QGraphicsView):
         rgba[..., 3] = alpha
         image = QImage(np.ascontiguousarray(rgba).data, rgba.shape[1], rgba.shape[0], rgba.strides[0], QImage.Format.Format_RGBA8888).copy()
         self._mask_overlay_item.setPixmap(QPixmap.fromImage(image))
+
+    def show_clipping(self, enabled: bool) -> None:
+        self._clipping = enabled
+        self._refresh_clipping()
+
+    def _refresh_clipping(self) -> None:
+        pixels = self._display_pixels
+        if not self._clipping or pixels is None:
+            if not self._clipping_item.pixmap().isNull():
+                self._clipping_item.setPixmap(QPixmap())
+            return
+        # Indexed overlay: one byte per pixel; never edit the preview itself.
+        high = cv2.bitwise_not(cv2.inRange(pixels, (0, 0, 0), (254, 254, 254)))
+        low = cv2.inRange(pixels, (0, 0, 0), (0, 0, 0))
+        indices = cv2.addWeighted(high, 1 / 255, low, 2 / 255, 0)
+        h, w = indices.shape
+        image = QImage(indices.data, w, h, indices.strides[0], QImage.Format.Format_Indexed8)
+        image.setColorTable([0, QColor(255, 45, 54, 225).rgba(), QColor(34, 132, 255, 225).rgba()])
+        self._clipping_item.setPixmap(QPixmap.fromImage(image))
+        self._clipping_item.setScale(self._pixmap_item.scale())
+
+    def set_gray_picker(self, enabled: bool) -> None:
+        self._picker = enabled
+        self._update_brush_interaction()
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if self._picker and event.key() == Qt.Key.Key_Escape:
+            self.picker_cancelled.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def fit_to_view(self) -> None:
         if not self._has_image:
@@ -177,11 +222,20 @@ class ImageView(QGraphicsView):
         self._update_brush_interaction()
 
     def _update_brush_interaction(self) -> None:
-        painting = self._brush_mode and self._editing_enabled
+        painting = (self._brush_mode or self._picker) and self._editing_enabled
         self.setDragMode(QGraphicsView.DragMode.NoDrag if painting else QGraphicsView.DragMode.ScrollHandDrag)
         self.viewport().setCursor(Qt.CursorShape.CrossCursor if painting else Qt.CursorShape.ArrowCursor)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        if self._picker and self._editing_enabled:
+            if event.button() == Qt.MouseButton.RightButton:
+                self.picker_cancelled.emit()
+            elif event.button() == Qt.MouseButton.LeftButton:
+                point = self._normalized_image_point(event.position())
+                if point is not None:
+                    self.gray_picked.emit(*point)
+            event.accept()
+            return
         if self._comparison_enabled and event.button() == Qt.MouseButton.LeftButton:
             self._dragging_split = True
             self._move_split(event.position())

@@ -4,7 +4,7 @@ import html
 from time import monotonic
 
 from PySide6.QtCore import Qt, Signal, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget, QSizePolicy
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QTextBrowser, QVBoxLayout, QWidget, QSizePolicy
 
 from app.ai.progress import AIProgress
 
@@ -66,6 +66,10 @@ class AIPanel(QWidget):
         self.transcript.setMinimumWidth(0)
         self.transcript.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         self.input = PromptEdit()
+        self.scope = QCheckBox("只调整选中蒙版")
+        self._scope_id = None
+        self.scope.setToolTip("只应用当前蒙版支持的明暗、色彩和细节。曲线、HSL 等全局操作将跳过。")
+        self.scope.hide()
         self.input.setPlaceholderText("例如：天空压暗一点，但地面不要变。\nCtrl+Enter 发送，Enter 换行")
         self.input.setMinimumHeight(116)
         self.input.setMaximumHeight(220)
@@ -107,6 +111,7 @@ class AIPanel(QWidget):
         layout.addWidget(self.elapsed_label)
         layout.addWidget(self.transcript, 1)
         layout.addLayout(detail_row)
+        layout.addWidget(self.scope)
         layout.addWidget(self.input)
         layout.addWidget(self.hint)
         layout.addLayout(action_row)
@@ -132,9 +137,20 @@ class AIPanel(QWidget):
 
     def set_ready(self, ready: bool) -> None:
         self._ready = ready
+        self.scope.setEnabled(ready and not self._busy)
         self.input.setEnabled(ready and not self._busy)
         self.send_button.setEnabled(ready and not self._busy and bool(self.input.toPlainText().strip()))
         self.retry_button.setEnabled(ready and not self._busy and self._retry_available)
+
+    def set_scope_target(self, layer) -> None:
+        target = layer.id if layer else None
+        if self._scope_id != target:
+            self.scope.setChecked(False)
+        self._scope_id = target
+        self.scope.setVisible(layer is not None)
+        if layer:
+            label = layer.name if len(layer.name) <= 18 else layer.name[:17] + "…"
+            self.scope.setText("只调整：" + label.replace("&", "&&"))
 
     def set_busy(self, busy: bool) -> None:
         if busy and not self._busy:
@@ -203,6 +219,7 @@ class AIPanel(QWidget):
 
     def clear_session(self) -> None:
         self.set_busy(False)
+        self.set_scope_target(None)
         self.transcript.clear()
         self.input.clear()
         self._started_at = None

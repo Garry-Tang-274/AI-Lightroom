@@ -38,7 +38,7 @@ class SessionStore:
         start = max(0, min(history.cursor - 25, len(history.entries) - 50))
         entries = history.entries[start:start + 50]
         payload = {
-            "version": 2,
+            "version": 3,
             "state": state.model_dump(mode="json"),
             "cursor": history.cursor - start,
             "history": [{"label": entry.label, "state": entry.state.model_dump(mode="json")} for entry in entries],
@@ -60,19 +60,23 @@ class SessionStore:
             return None
         # Older versions also stored one untouched state for every opened file.
         entries = payload.get("history")
-        if isinstance(entries, list) and len(entries) == 1 and payload.get("state") == EditorState().model_dump(mode="json"):
-            return None
+        if isinstance(entries, list) and len(entries) == 1:
+            try:
+                if _read_state(payload["state"]).is_pristine():
+                    return None
+            except (KeyError, TypeError, ValueError):
+                pass  # Let restore() handle an invalid session, not photo loading.
         return payload
 
     @staticmethod
     def restore(payload: dict, history: HistoryManager) -> EditorState:
         """Recover the active state and redo branch; migrate cursor-less v1 sessions."""
-        state = EditorState.model_validate(payload["state"])
+        state = _read_state(payload["state"])
         entries = payload.get("history", [])
         if not entries:
             history.reset(state, "恢复编辑")
             return state
-        validated = [(EditorState.model_validate(item["state"]), str(item.get("label", "编辑"))) for item in entries]
+        validated = [(_read_state(item["state"]), str(item.get("label", "编辑"))) for item in entries]
         history.reset(validated[0][0], validated[0][1])
         for saved, label in validated[1:]:
             history.push(saved, label)
@@ -100,3 +104,9 @@ class SessionStore:
     def _fingerprint(path: Path, size: int, modified_ns: int) -> str:
         source = f"{path}|{size}|{modified_ns}".encode("utf-8")
         return hashlib.sha256(source).hexdigest()
+
+
+def _read_state(raw: dict) -> EditorState:
+    # v1/v2 sessions predate process selection. This applies to each undo/redo
+    # snapshot too: switching to the new renderer must itself be reversible.
+    return EditorState.model_validate({"process_version": "classic", **raw})

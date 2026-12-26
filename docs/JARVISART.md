@@ -4,6 +4,12 @@
 
 JarvisArt Local GGUF is an optional user-supplied localhost provider. AI Lightroom does not bundle, download, move, or license any GGUF, llama.cpp runtime, JarvisArt code, or model weights.
 
+## Reading the result in 1.3
+
+The local model suggests parameters; the application renders them. Explicit relative JPEG temperature and tint take precedence over absolute camera values. When a follow-up omits an HSL component, the current value is retained. Non-default settings accompany an already graded preview. These are local approximations, not an Adobe rendering guarantee. Unsupported fields such as PointColors are reported separately.
+
+To adjust one area, first select a mask and check **只调整** in AI Assistant. This restricts compatible basic adjustments to the chosen layer even when the local bridge returns only global settings. Use the amount slider after a result to compare strengths without another inference. The local bridge request timeout is 600 seconds, independent of startup time and cloud settings. No automatic retry. [See the full workflow](RELEASE_1_3.md).
+
 ## Requirements
 
 Install your local GGUF runtime under any directory that contains its existing `scripts/launch_services.ps1` launcher and compatible local backend. In AI Lightroom choose **JarvisArt Local GGUF → Local GGUF**, optionally set the root directory and endpoint (default `http://127.0.0.1:8765`), then select **Start JarvisArt** or make the first JarvisArt request. Do not use **Mock Native** for a real edit: it is a fixed development fixture, cannot inspect a photograph, and the application blocks it from applying a demonstration plan.

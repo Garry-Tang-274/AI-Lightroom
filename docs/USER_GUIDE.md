@@ -13,13 +13,22 @@ The right side has **调色 / Adjustments** and **AI 助手 / AI Assistant** tab
 Enable **仅看已调整 / Changed only** to review parameters that differ from their defaults. Blue labels and the group counts mark changed values; a dot beside an HSL colour, curve channel, or grading region identifies changes outside the selected channel. Search and this filter can be combined. The count covers global controls, not masks or watermarks.
 
 - Drag a slider for live feedback; release it to create one undo step.
-- During the drag, a fast preview follows **Settings → Performance & Export → Performance mode**: Balanced (default) caps the longest edge at 1280 px, Battery at 768 px, and Fine interaction at 1600 px. Release restores the selected Low/High working quality; export always uses the full original dimensions.
+- During a drag the app uses a smaller working copy. **Settings → Performance & Export → Performance mode** sets the upper bound: Balanced 1280 px, Battery 768 px, Fine interaction 1600 px. Multiple colour adjustments, detail filters and masks lower the interactive resolution. Wait for **精细预览 / Fine preview** to inspect detail. The AI preview and full-size export never use this temporary proxy.
 - Type an exact number in the value field. Click its reset icon or double-click the slider to restore that parameter's default, including nonzero defaults such as geometry scale. A reset is one undo step.
 - The mouse wheel scrolls the panel without changing slider values, numeric fields, or selectors.
 - In Curves, click to add a control point, drag to adjust it, and right-click an intermediate point to remove it. **重置 / Reset** resets the selected channel.
 - Colour Grading includes shared **分级融合 / Blending** and **分级平衡 / Balance** controls below the selected shadows/midtones/highlights controls.
 
 The histogram is sampled from the current preview. Its high-light percentage counts pixels with any RGB channel at 255; the black percentage counts pixels with all channels at 0. It is not a RAW-sensor clipping measurement.
+
+## Choose a starting point
+
+1. In **调色与历史 / Looks & history**, compare Natural (**自然校正**), Soft Portrait (**柔和人像**), Clear Landscape (**通透风光**) and Cool Documentary (**冷峻纪实**). Each thumbnail uses the current photo. No model is called. Switching directly between tiles uses the same starting edit, not the previously selected tile.
+2. After a look, recipe or AI edit, use the **力度 / Amount** bar beneath the canvas. Zero restores the preceding state, 100% uses the proposal, and 150% extends it within the control ranges. Double-click to return to 100%. One drag is one undo step. This bar belongs to the last edit, not a persistent layer. A subsequent manual edit, undo or change of photo ends the comparison.
+3. Press **W** and click a surface that should be neutral gray. Avoid specular highlights, deep shadows and painted surfaces. This sets both white-balance controls in one history step, sampling before creative colour edits. Right-click or press Esc to cancel.
+4. Press **J** to check the edited preview. Red is a channel at 255, blue is a pixel at 0 in every channel. These marks are not exported. A mask overlay takes priority. Clipped JPEG data cannot be reconstructed.
+
+Older saved sessions keep the classic process, including their undo/redo entries. Try **经典处理 · 升级 / Upgrade** above the canvas, or use **编辑 → 照片处理版本 / Edit → Process version**. Undo restores the previous rendering. Recipes use the target photo's process.
 
 ## Compare and concentrate
 
@@ -28,6 +37,8 @@ Hold **按住原图 / Original** on the toolbar for a quick before view, or pres
 Use **视图 → 专注模式 / View → Focus mode** or `Ctrl+Tab` to hide both sidebars; repeat to restore them. `F` fits the photo, and `1` shows working-preview pixels at 100%. This is not a full-resolution-original inspection mode.
 
 ## Local masks
+
+For a restricted AI edit, select and enable the mask, check **只调整 / Only this mask** in AI Assistant and send the instruction. The model receives the current photo preview and the selected region's description, not a red overlay. Only compatible basic targets reach that layer, even if the model returns global controls. New masks, curves, HSL and changes to other layers are skipped and reported. Empty or disabled selections stop before inference. If the selection changes after an error, review the scope and send again.
 
 In the left **蒙版 / Masks** tab, choose a type and click **添加 / Add**. Select the layer, then **显示蒙版 / Show mask** to inspect its red overlay before changing local exposure or colour.
 

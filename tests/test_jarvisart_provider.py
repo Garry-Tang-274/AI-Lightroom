@@ -209,7 +209,7 @@ def test_local_gguf_runtime_posts_the_preview_to_the_local_bridge_and_parses_lua
     plan = runtime.infer(b"jpeg bytes", "make it documentary", EditorState())
 
     assert captured["url"] == "http://127.0.0.1:8765/develop_settings"
-    assert captured["timeout"] == 300.0
+    assert captured["timeout"] == 600.0
     assert captured["payload"]["prompt"] == "make it documentary"
     assert not Path(captured["payload"]["photo_path"]).exists()
     assert [(item.parameter, item.value) for item in plan.global_adjustments] == [

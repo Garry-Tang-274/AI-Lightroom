@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from app.core.editor_state import CurvePoint, EditorState, ToneCurve
+from app.core.photographic_tone import sample_curve
 
 
 CHANNEL_LABELS = {
@@ -36,6 +38,7 @@ class CurveEditor(QWidget):
         self.setAccessibleName("色调曲线")
         self.setToolTip("点击添加控制点，拖动调整；右键删除中间控制点。")
         self._curve = ToneCurve()
+        self.classic = False
         self._channel = "rgb"
         self._drag_index: int | None = None
         self._selected_index: int | None = None
@@ -69,8 +72,14 @@ class CurveEditor(QWidget):
         painter.drawLine(area.bottomLeft(), area.topRight())
 
         points = [self._to_widget(point) for point in self._curve.points]
-        path = QPainterPath(points[0])
-        for point in points[1:]:
+        line = points
+        if not self.classic:
+            xs = np.linspace(0.0, 1.0, max(2, int(area.width()) + 1))
+            ys = sample_curve(self._curve, xs)
+            line = [QPointF(area.left() + x * area.width(), area.bottom() - y * area.height())
+                    for x, y in zip(xs, ys)]
+        path = QPainterPath(line[0])
+        for point in line[1:]:
             path.lineTo(point)
         painter.setPen(QPen(CHANNEL_COLORS[self._channel], 2))
         painter.drawPath(path)
@@ -213,6 +222,7 @@ class CurvePanel(QWidget):
 
     def set_state(self, state: EditorState) -> None:
         self._state = state.snapshot()
+        self.editor.classic = state.classic
         self._show_current_curve()
 
     def _channel_selected(self) -> None:

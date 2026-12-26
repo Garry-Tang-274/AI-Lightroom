@@ -2,7 +2,7 @@
 ; Windows credentials, local model weights, or provider caches.
 #define MyAppName "AI Lightroom"
 #ifndef MyAppVersion
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.3.0"
 #endif
 #define MyAppPublisher "AI Lightroom"
 #define MyAppExeName "AI Lightroom.exe"
@@ -46,7 +46,7 @@ Source: "..\CONTRIBUTING*.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\CODE_OF_CONDUCT*.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\SECURITY*.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\app.png"; DestDir: "{app}\assets"; Flags: ignoreversion
-Source: "..\docs\*"; DestDir: "{app}\docs"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\docs\*"; DestDir: "{app}\docs"; Excludes: "__pycache__\*,*.pyc,*.pyo"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"

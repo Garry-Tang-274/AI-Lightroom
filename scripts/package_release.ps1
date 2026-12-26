@@ -31,7 +31,15 @@ foreach ($Guide in @("README", "CHANGELOG", "THIRD_PARTY_NOTICES", "CONTRIBUTING
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "LICENSE"), (Join-Path $ProjectRoot "LICENSE_zh-CN.md") -Destination $Stage
 $GuideAssets = New-Item -ItemType Directory -Path (Join-Path $Stage "assets")
 Copy-Item -LiteralPath (Join-Path $ProjectRoot "assets/app.png") -Destination $GuideAssets.FullName
-Copy-Item -LiteralPath (Join-Path $ProjectRoot "docs") -Destination (Join-Path $Stage "docs") -Recurse -Force
+$DocsRoot = Join-Path $ProjectRoot "docs"
+$DocsStage = Join-Path $Stage "docs"
+Get-ChildItem -LiteralPath $DocsRoot -File -Recurse | Where-Object {
+    $_.FullName -notmatch '[\\/]__pycache__[\\/]' -and $_.Extension -in @(".md", ".png", ".jpg", ".py")
+} | ForEach-Object {
+    $Target = Join-Path $DocsStage $_.FullName.Substring($DocsRoot.Length + 1)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Target) | Out-Null
+    Copy-Item -LiteralPath $_.FullName -Destination $Target
+}
 # Archive the *contents* of the staging directory.  This lets recipients
 # extract the ZIP and run ``AI Lightroom.exe`` directly from the extraction
 # root instead of discovering an accidental extra wrapper directory.

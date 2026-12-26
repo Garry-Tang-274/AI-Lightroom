@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -276,6 +277,7 @@ class EditorState(BaseModel):
 
     model_config = ConfigDict(validate_assignment=True)
 
+    process_version: Literal["classic", "photo"] = "photo"
     basic: BasicAdjustments = Field(default_factory=BasicAdjustments)
     hsl: dict[HSLColor, HSLAdjustment] = Field(default_factory=default_hsl)
     curves: CurveSettings = Field(default_factory=CurveSettings)
@@ -289,7 +291,11 @@ class EditorState(BaseModel):
     watermarks: list[WatermarkLayer] = Field(default_factory=list)
 
     def is_pristine(self) -> bool:
-        return self == type(self)()
+        return self == type(self)(process_version=self.process_version)
+
+    @property
+    def classic(self) -> bool:
+        return self.process_version == "classic"
 
     def snapshot(self) -> "EditorState":
         return type(self).model_validate_json(self.model_dump_json())

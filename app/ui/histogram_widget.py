@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtWidgets import QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 
 class HistogramWidget(QWidget):
@@ -24,7 +24,16 @@ class HistogramWidget(QWidget):
         self.caption.toggled.connect(self._toggle)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 3, 6, 3)
-        layout.addWidget(self.caption)
+        tools = QHBoxLayout()
+        tools.setSpacing(4)
+        tools.addWidget(self.caption, 1)
+        self.balance = QToolButton()
+        self.clipping = QToolButton()
+        for button in (self.balance, self.clipping):
+            button.setObjectName("photoTool")
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+            tools.addWidget(button)
+        layout.addLayout(tools)
         layout.addStretch(1)
 
     def _toggle(self, expanded: bool) -> None:

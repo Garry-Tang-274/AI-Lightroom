@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from app.ai.capabilities import ProviderConfig
 from app.ai.errors import AIRequestError, safe_validation_errors
-from app.ai.jarvisart.adapter import JarvisArtAdapter
+from app.ai.jarvisart.adapter import JarvisArtAdapter, NativeUnitError
 from app.ai.jarvisart.runtime import JarvisArtRuntime, LocalJarvisArtRuntime, MockJarvisArtRuntime
 from app.ai.provider import AIProvider, PlanningRequest
 from app.ai.schemas import EditingPlan
@@ -42,17 +42,17 @@ class JarvisArtProvider(AIProvider):
             raise
         except ValidationError as exc:
             raise AIRequestError(
-                "JarvisArt fixture parse failed",
+                "JarvisArt 原生输出无效" if isinstance(self.runtime, LocalJarvisArtRuntime) else "JarvisArt fixture parse failed",
                 "本地 JarvisArt NativePlan 不符合预期的原生输出结构。",
                 provider="JarvisArt Local GGUF", model=self.config.model,
                 validation_errors=safe_validation_errors(exc), request_sent=False,
             ) from exc
         try:
-            result = JarvisArtAdapter().adapt(native)
+            result = JarvisArtAdapter().adapt(native, preview_state=request.state)
         except (ValidationError, ValueError) as exc:
             raise AIRequestError(
                 "JarvisArt adapter unsupported output",
-                "JarvisArt NativePlan 无法安全映射到当前 AI Lightroom EditingPlan。",
+                str(exc) if isinstance(exc, NativeUnitError) else "JarvisArt NativePlan 无法安全映射到当前 AI Lightroom EditingPlan。",
                 provider="JarvisArt Local GGUF", model=self.config.model,
                 validation_errors=safe_validation_errors(exc) if isinstance(exc, ValidationError) else None,
                 local_exception=type(exc).__name__, request_sent=False,

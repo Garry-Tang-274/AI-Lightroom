@@ -108,3 +108,17 @@ def operation_support(native_operation: str) -> SupportMatrixEntry:
         native_operation,
         SupportMatrixEntry(native_operation, None, False, "unknown JarvisArt Lightroom operation"),
     )
+
+
+# More than one native key can describe a single editor control. A rendered
+# JPEG has a relative white balance, and modern grading keys take precedence
+# over legacy split-toning aliases. Lua table iteration order is irrelevant.
+PREFERRED_PREVIEW_KEYS = {
+    "Temperature": "IncrementalTemperature",
+    "Tint": "IncrementalTint",
+    "SplitToningShadowHue": "ColorGradeShadowHue",
+    "SplitToningShadowSaturation": "ColorGradeShadowSat",
+    "SplitToningHighlightHue": "ColorGradeHighlightHue",
+    "SplitToningHighlightSaturation": "ColorGradeHighlightSat",
+    "SplitToningBalance": "ColorGradeBalance",
+}

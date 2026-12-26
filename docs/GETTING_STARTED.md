@@ -30,6 +30,8 @@ The public build is not commercially code-signed yet, so Windows SmartScreen may
 
 The current release supports JPG/PNG, not a RAW-development workflow.
 
+**Try a grade without AI:** open **调色与历史** on the left and choose **自然校正** for a neutral start or **冷峻纪实** for a darker, more restrained result. Compare the thumbnails directly, then drag the amount below the photo. Press `W` to sample neutral gray or `J` to check clipping. When restoring an older session, click **经典处理 · 升级** to try the new rendering. [See 1.3 examples, controls and limits](RELEASE_1_3.md).
+
 ## 3. Low / High preview and AI image quality
 
 The toolbar menu labelled **Low preview** or **High preview** changes the visible working preview. The same controls are under **File → Settings → Performance & Export**.

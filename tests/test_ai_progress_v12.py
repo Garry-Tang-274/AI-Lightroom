@@ -197,7 +197,7 @@ def test_local_request_hook_is_at_post_boundary_and_temp_preview_is_removed(monk
                                   on_request_started=lambda: sent.append(True))
 
     def post(request, **kwargs):
-        assert sent == [True] and kwargs["timeout"] == 300.0
+        assert sent == [True] and kwargs["timeout"] == 600.0
         data = json.loads(request.data)
         paths.append(Path(data["photo_path"]))
         assert paths[0].read_bytes() == b"preview-only"

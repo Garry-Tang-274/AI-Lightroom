@@ -3,6 +3,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from app.core import photographic_detail, photographic_tone as photo
 from app.core.editor_state import (
     DetailAdjustments,
     EditorState,
@@ -30,7 +31,11 @@ _HSL_CENTERS = {
 _LUMINANCE_WEIGHTS = np.array([[0.2126, 0.7152, 0.0722]], dtype=np.float32)
 
 
-def render_image(source: np.ndarray, state: EditorState) -> np.ndarray:
+def _continue() -> None:
+    """Exports and AI transactions always finish their render."""
+
+
+def render_image(source: np.ndarray, state: EditorState, *, checkpoint=_continue) -> np.ndarray:
     """Render an RGB uint8 source deterministically from a complete edit state."""
     if source.dtype != np.uint8 or source.ndim != 3 or source.shape[2] != 3:
         raise ValueError("source must be an RGB uint8 image")
@@ -42,8 +47,84 @@ def render_image(source: np.ndarray, state: EditorState) -> np.ndarray:
     # Mask positions are normalized in the current, geometrically transformed
     # canvas. Analyze that same ungraded canvas for both masks and overlays.
     mask_source = prepare_mask_source(source, state)
-    image = mask_source.astype(np.float32) / 255.0
-    image = _calibrate_primaries(image, state)
+    checkpoint()
+    basic = state.basic
+    # The two-dimensional coefficient table applies only before any
+    # floating-point colour work. Strong lifts need sub-code shadow precision.
+    use_table = (not state.classic and not basic.temperature and not basic.tint
+                 and state.calibration == type(state.calibration)()
+                 and -1.5 <= basic.exposure <= 1.5 and basic.shadows <= 65
+                 and any((basic.exposure, basic.contrast, basic.highlights, basic.shadows, basic.whites, basic.blacks)))
+    if use_table:
+        only_tone = state == EditorState(basic=basic, transform=state.transform) and not any((
+            basic.saturation, basic.vibrance, basic.clarity, basic.texture, basic.dehaze,
+            basic.sharpen, basic.vignette,
+        ))
+        image = photo.tone_from_rgb8(mask_source, basic, final=only_tone, checkpoint=checkpoint)
+        if only_tone:
+            return image
+    else:
+        image = _calibrate_primaries(mask_source.astype(np.float32) / 255.0, state)
+    if state.classic:
+        image = _classic_develop(image, state)
+    else:
+        image = _develop(image, basic, state, toned=use_table, checkpoint=checkpoint)
+        checkpoint()
+        image = _reduce_noise(image, state.detail)
+        checkpoint()
+        image = photographic_detail.local_contrast(image, basic.clarity, basic.texture, basic.dehaze)
+        checkpoint()
+        image = photographic_detail.sharpen(image, basic.sharpen, state.detail)
+    checkpoint()
+    image = _defringe(image, state.optics)
+    image = _vignette(image, basic.vignette, state.effects, classic=state.classic)
+    image = _grain(image, state.effects)
+    for layer in state.masks:
+        if not layer.enabled or layer.opacity <= 0:
+            continue
+        if not any(layer.adjustments.model_dump().values()):
+            continue
+        checkpoint()
+        mask = generate_mask(mask_source, layer, legacy=state.classic)[..., None]
+        if not np.any(mask):
+            continue
+        checkpoint()
+        adjusted = _apply_local_adjustments(image, layer.adjustments, classic=state.classic, checkpoint=checkpoint)
+        image = image * (1.0 - mask) + adjusted * mask
+    # Reuse the private working buffer at export resolution.
+    np.multiply(image, 255.0, out=image)
+    np.rint(image, out=image)
+    np.clip(image, 0, 255, out=image)
+    return composite_watermarks(image.astype(np.uint8), state.watermarks)
+
+
+def _develop(image, basic, state: EditorState | None = None, *, toned: bool = False,
+             checkpoint=_continue) -> np.ndarray:
+    # Only point operations are striped. Geometry, masks and neighbourhood
+    # filters always see the full frame, so there are no edge seams.
+    output = image if state is not None else np.empty_like(image)
+    rows = max(1, 384_000 // image.shape[1])
+    for start in range(0, len(image), rows):
+        checkpoint()
+        strip = image[start:start+rows]
+        if not toned:
+            strip = photo.white_balance(strip, basic.temperature, basic.tint)
+            strip = photo.tone(strip, basic)
+        strip = photo.saturation(strip, basic.saturation, basic.vibrance)
+        if state is not None:
+            strip = photo.hsl(strip, state.hsl)
+            strip = photo.color_grading(strip, state.color_grading)
+            strip = photo.curve_values(strip, state.curves.rgb)
+            for channel, curve in enumerate((state.curves.red, state.curves.green, state.curves.blue)):
+                if not _curve_is_identity(curve):
+                    strip[..., channel] = photo.curve_values(strip[..., channel], curve)
+            strip = photo.saturation(strip, state.effects.curve_refine_saturation, 0.0)
+        output[start:start+rows] = strip
+    return output
+
+
+def _classic_develop(image: np.ndarray, state: EditorState) -> np.ndarray:
+    """Preserve the rendering order and equations of pre-1.3 edits."""
     basic = state.basic
     image = _white_balance(image, basic.temperature, basic.tint)
     image = _exposure(image, basic.exposure)
@@ -64,27 +145,7 @@ def render_image(source: np.ndarray, state: EditorState) -> np.ndarray:
     image = _saturation(image, state.effects.curve_refine_saturation, 0.0)
     image = _local_contrast(image, basic.clarity, basic.texture, basic.dehaze)
     image = _reduce_noise(image, state.detail)
-    image = _sharpen(image, basic.sharpen, state.detail)
-    image = _defringe(image, state.optics)
-    image = _vignette(image, basic.vignette, state.effects)
-    image = _grain(image, state.effects)
-    for layer in state.masks:
-        if not layer.enabled or layer.opacity <= 0:
-            continue
-        if not any(layer.adjustments.model_dump().values()):
-            continue
-        mask = generate_mask(mask_source, layer)[..., None]
-        if not np.any(mask):
-            continue
-        adjusted = _apply_local_adjustments(image, layer.adjustments)
-        image = image * (1.0 - mask) + adjusted * mask
-    # The working float buffer belongs to this render. Reuse it rather than
-    # allocating three more full-resolution RGB buffers at export time.
-    np.multiply(image, 255.0, out=image)
-    np.rint(image, out=image)
-    np.clip(image, 0, 255, out=image)
-    rendered = image.astype(np.uint8)
-    return composite_watermarks(rendered, state.watermarks)
+    return _sharpen(image, basic.sharpen, state.detail)
 
 
 def prepare_mask_source(source: np.ndarray, state: EditorState) -> np.ndarray:
@@ -97,7 +158,39 @@ def prepare_mask_source(source: np.ndarray, state: EditorState) -> np.ndarray:
     return _transform_geometry(source, state.transform)
 
 
-def _apply_local_adjustments(image: np.ndarray, local: LocalAdjustments) -> np.ndarray:
+def sample_neutral(source: np.ndarray, state: EditorState, x: float, y: float) -> tuple[float, float]:
+    """Solve for absolute WB sliders at a normalized, pre-grade gray sample.
+
+    Use the same transformed canvas and primary calibration as the renderer.
+    Sampling twice must not stack a second correction on the first one.
+    """
+    if not (0 <= x <= 1 and 0 <= y <= 1):
+        raise ValueError("请在照片内选择中性灰。")
+    pixels = prepare_mask_source(source, state)
+    height, width = pixels.shape[:2]
+    col, row = round(x * (width - 1)), round(y * (height - 1))
+    radius = max(2, round(min(height, width) * .004))
+    patch = pixels[max(0, row-radius):row+radius+1, max(0, col-radius):col+radius+1]
+    rgb = _calibrate_primaries(patch.astype(np.float32) / 255, state)
+    r, g, b = np.median(rgb, axis=(0, 1)).astype(float)
+    if min(r, g, b) < .08 or max(r, g, b) > .96 or .2126*r + .7152*g + .0722*b > .82:
+        raise ValueError("取样太暗或太亮，请改选有细节的中性灰。")
+    if state.classic:
+        t, m = np.linalg.solve([[.16*r, .05*r+.09*g], [-.16*b, .05*b+.09*g]], [g-r, g-b])
+    else:
+        t = np.log(b / r) / .43
+        m = (np.log(g / r) - .19*t) / .175
+    if max(abs(t), abs(m)) > 1:
+        raise ValueError("该处颜色太浓，请改选白墙、灰卡等中性区域。")
+    return round(t * 100), round(m * 100)
+
+
+def _apply_local_adjustments(image: np.ndarray, local: LocalAdjustments, *, classic: bool = False,
+                             checkpoint=_continue) -> np.ndarray:
+    if not classic:
+        adjusted = _develop(image, local, checkpoint=checkpoint)
+        adjusted = photographic_detail.local_contrast(adjusted, local.clarity, local.texture, local.dehaze)
+        return photographic_detail.sharpen(adjusted, local.sharpen)
     adjusted = _white_balance(image, local.temperature, local.tint)
     adjusted = _exposure(adjusted, local.exposure)
     adjusted = _tone(
@@ -367,20 +460,24 @@ def _sharpen(image: np.ndarray, sharpen: float, detail_settings: DetailAdjustmen
     return np.clip(image + detail * mask * (sharpen / 100.0) * amount, 0.0, 1.0)
 
 
-def _vignette(image: np.ndarray, vignette: float, effects: EffectsAdjustments | None = None) -> np.ndarray:
+def _vignette(image: np.ndarray, vignette: float, effects: EffectsAdjustments | None = None,
+              *, classic: bool = False) -> np.ndarray:
     if vignette == 0:
         return image
     settings = effects or EffectsAdjustments()
     height, width = image.shape[:2]
     y = np.linspace(-1.0, 1.0, height, dtype=np.float32)[:, None]
     x = np.linspace(-1.0, 1.0, width, dtype=np.float32)[None, :]
-    aspect = width / max(height, 1)
+    # x and y are already normalized independently to their frame edges.
+    aspect = width / max(height, 1) if classic else 1.0
     roundness = settings.vignette_roundness / 100.0
     x_scale = 1.0 + roundness * 0.35
     y_scale = 1.0 - roundness * 0.35
     radius = np.sqrt((x / max(x_scale, 0.2)) ** 2 + (y * aspect / max(y_scale, 0.2)) ** 2)
     start = 0.12 + settings.vignette_midpoint / 100.0 * 0.65
     end = start + 0.06 + settings.vignette_feather / 100.0 * 0.75
+    if not classic:
+        end += 0.40
     edge = _smoothstep(start, end, radius)
     amount = vignette / 100.0
     if amount < 0:

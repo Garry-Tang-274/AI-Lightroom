@@ -34,6 +34,7 @@ class AIEditWorker(QRunnable):
         self.settings = settings
         self.api_key = api_key
         self.selected_mask_id = selected_mask_id
+        self.only_selected = False
         self.signals = AIWorkerSignals()
         self._cancelled = Event()
         self._request_number = 0
@@ -114,7 +115,8 @@ class AIEditWorker(QRunnable):
                 check_cancelled=self._check_cancelled,
                 on_stage=self._emit_progress,
             )
-            result = orchestrator.process(self.instruction, analysis_source, self.state, self.history_summary, self.selected_mask_id)
+            result = orchestrator.process(self.instruction, analysis_source, self.state, self.history_summary,
+                                          self.selected_mask_id, only_selected=self.only_selected)
             self._check_cancelled()
         except Exception as exc:
             # A transport timeout after Cancel must not turn into a retryable

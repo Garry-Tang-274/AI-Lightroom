@@ -26,12 +26,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.ui.adjustment_panel import AdjustmentPanel
+from app.ui.adjustment_panel import AdjustmentPanel, BASIC_SPECS
 from app.ui.ai_panel import AIPanel
 from app.ui.ai_worker import AIEditWorker
 from app.ui.image_view import ImageView
+from app.ui.look_panel import LookPanel, StrengthBar
 from app.ui.mask_panel import MaskPanel
-from app.ui.render_worker import PreviewRenderWorker
+from app.ui.render_worker import PreviewRenderWorker, interaction_edge
 from app.ui.load_worker import ImageLoadWorker
 from app.ui.jarvisart_worker import JarvisArtControlWorker
 from app.ui.settings_dialog import SettingsDialog
@@ -52,6 +53,7 @@ from app.core.editor_state import (
     WatermarkLayer,
 )
 from app.core.history import HistoryManager
+from app.core.looks import LOOKS, mix_adjustments
 from app.core.recipes import RecipeLibrary
 from app.utils.io_utils import LoadedImage, SUPPORTED_EXTENSIONS, load_image, make_preview
 from app.utils.config import SettingsManager
@@ -62,11 +64,39 @@ from app.ai.provider_registry import provider_registry
 from app.core.watermarks import WatermarkLibrary
 from app.core.session_store import SessionStore
 from app.core.masks import generate_mask, mask_confidence
-from app.core.image_processor import prepare_mask_source
+from app.core.image_processor import prepare_mask_source, sample_neutral
 from app.utils.logging_setup import configure_logging
 
 
 from app import __version__ as APP_VERSION
+
+
+def _visible_adjustments(before: EditorState, after: EditorState) -> str:
+    """Summarize the committed state, not the model's requested operations."""
+    changes = []
+    for spec in BASIC_SPECS:
+        value = getattr(after.basic, spec.key)
+        if value != getattr(before.basic, spec.key):
+            changes.append(f"{spec.label} {value:+g}" + (" EV" if spec.key == "exposure" else ""))
+    for key, label in (("hsl", "HSL"), ("curves", "曲线"), ("color_grading", "颜色分级"),
+                       ("detail", "细节"), ("effects", "效果"), ("transform", "几何"),
+                       ("optics", "光学"), ("calibration", "校准")):
+        if getattr(before, key) != getattr(after, key):
+            changes.append(label)
+    lines = []
+    if changes:
+        lines.append("已应用：" + " · ".join(changes[:4]) + (f" 等 {len(changes)} 项" if len(changes) > 4 else ""))
+    prior = {m.id: m for m in before.masks}
+    for layer in after.masks:
+        old = prior.get(layer.id)
+        if old == layer:
+            continue
+        values = layer.adjustments.model_dump()
+        original = old.adjustments.model_dump() if old else {}
+        local = [f"{spec.label} {values[spec.key]:+g}" for spec in BASIC_SPECS
+                 if spec.key in values and values[spec.key] != original.get(spec.key, 0)]
+        lines.append(f"{layer.name}：" + (" · ".join(local[:3]) or "新选区"))
+    return "\n".join(lines[:3])
 
 
 class MainWindow(QMainWindow):
@@ -122,12 +152,19 @@ class MainWindow(QMainWindow):
         self._interaction_label = "调整参数"
         self._render_in_flight = False
         self._render_dirty = False
+        self._render_worker = None
+        self._render_draft = False
+        self._draft_generation = -1
+        self._draft_cache = None
         self._export_worker = None
         self._ai_worker = None
         self._ai_details = ""
         self._last_ai_error: AIRequestError | None = None
         self._last_ai_prompt = ""
+        self._last_ai_scope = None
         self._adjustment_clipboard: dict | None = None
+        self._mix_base = self._mix_target = self._mix_current = None
+        self._mix_look = None
         self._showing_before = False
         self._build_actions()
         self._build_menu()
@@ -190,6 +227,18 @@ class MainWindow(QMainWindow):
         self.split_action.setCheckable(True)
         self.split_action.setShortcut(QKeySequence("C"))
         self.split_action.toggled.connect(self._toggle_split_comparison)
+        self.balance_action = QAction("白平衡取样", self)
+        self.balance_action.setIconText("取灰")
+        self.balance_action.setShortcut(QKeySequence("W"))
+        self.balance_action.setCheckable(True)
+        self.balance_action.setToolTip("白平衡取样 · W：点选照片中本应为中性灰的区域，自动调整色温和色调。")
+        self.balance_action.toggled.connect(self._toggle_picker)
+        self.clipping_action = QAction("高光与黑位警示", self)
+        self.clipping_action.setIconText("溢出")
+        self.clipping_action.setCheckable(True)
+        self.clipping_action.setShortcut(QKeySequence("J"))
+        self.clipping_action.setToolTip("溢出警示 · J：红色代表任一通道达到 255，蓝色代表三通道均为 0。仅显示在画布上。")
+        self.clipping_action.toggled.connect(self._toggle_clipping)
         self.focus_action = QAction("专注模式", self)
         self.focus_action.setCheckable(True)
         self.focus_action.setShortcut(QKeySequence("Ctrl+Tab"))
@@ -236,8 +285,18 @@ class MainWindow(QMainWindow):
         edit_menu.addSeparator()
         edit_menu.addAction(self.copy_adjustments_action)
         edit_menu.addAction(self.paste_adjustments_action)
+        edit_menu.addAction(self.balance_action)
         self.recipe_menu = edit_menu.addMenu("调色配方")
         self.recipe_menu.aboutToShow.connect(self._populate_recipes)
+        self.process_menu = edit_menu.addMenu("照片处理版本")
+        self.process_group = QActionGroup(self)
+        self.process_actions = {}
+        for key, label in (("photo", "摄影 · 1.3"), ("classic", "经典 · 1.2 及以前")):
+            action = self.process_menu.addAction(label)
+            action.setCheckable(True)
+            action.triggered.connect(lambda _checked=False, version=key: self._set_process(version))
+            self.process_group.addAction(action)
+            self.process_actions[key] = action
         edit_menu.addSeparator()
         edit_menu.addAction(self.reset_action)
         view_menu = self.menuBar().addMenu("视图")
@@ -245,6 +304,7 @@ class MainWindow(QMainWindow):
         view_menu.addAction(self.actual_action)
         view_menu.addAction(self.before_action)
         view_menu.addAction(self.split_action)
+        view_menu.addAction(self.clipping_action)
         view_menu.addAction(self.focus_action)
         view_menu.addSeparator()
         view_menu.addMenu(self.preview_quality_menu)
@@ -298,6 +358,10 @@ class MainWindow(QMainWindow):
         self.adjustments = AdjustmentPanel()
         self.ai_panel = AIPanel()
         self.histogram = HistogramWidget()
+        self.histogram.balance.setDefaultAction(self.balance_action)
+        self.histogram.clipping.setDefaultAction(self.clipping_action)
+        self.image_view.gray_picked.connect(self._sample_gray)
+        self.image_view.picker_cancelled.connect(lambda: self.balance_action.setChecked(False))
         self.ai_panel.prompt_submitted.connect(self._run_ai_edit)
         self.ai_panel.details_requested.connect(self._show_ai_details)
         self.ai_panel.cancel_requested.connect(self._cancel_ai_request)
@@ -320,9 +384,20 @@ class MainWindow(QMainWindow):
         left_tabs.setMaximumWidth(420)
         history = QListWidget()
         history.addItem("打开图片后显示历史记录")
+        develop = QWidget()
+        develop_layout = QVBoxLayout(develop)
+        develop_layout.setContentsMargins(0, 0, 0, 0)
+        develop_layout.setSpacing(0)
+        self.look_panel = LookPanel(self._task_pool)
+        self.look_panel.applied.connect(self._apply_look)
+        develop_layout.addWidget(self.look_panel)
+        history_title = QLabel("编辑历史")
+        history_title.setObjectName("historyTitle")
+        develop_layout.addWidget(history_title)
+        develop_layout.addWidget(history, 1)
         masks = MaskPanel()
         watermarks = WatermarkPanel()
-        left_tabs.addTab(history, "历史")
+        left_tabs.addTab(develop, "调色与历史")
         left_tabs.addTab(masks, "蒙版")
         left_tabs.addTab(watermarks, "水印")
         self.history_list = history
@@ -334,7 +409,7 @@ class MainWindow(QMainWindow):
         self.mask_panel.local_adjustment_changed.connect(self._set_local_adjustment)
         self.mask_panel.mask_property_changed.connect(self._set_mask_property)
         self.mask_panel.brush_mode_changed.connect(self.image_view.set_brush_mode)
-        self.mask_panel.mask_selected.connect(lambda _mask_id: self._update_mask_overlay())
+        self.mask_panel.mask_selected.connect(self._selected_mask_changed)
         self.mask_panel.mask_preview_toggled.connect(lambda _visible: self._update_mask_overlay())
         self.mask_panel.interaction_started.connect(self._begin_interaction)
         self.mask_panel.interaction_finished.connect(self._finish_interaction)
@@ -398,9 +473,19 @@ class MainWindow(QMainWindow):
         self.set_picker.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         nav.insertWidget(1, self.set_picker)
         header_layout.addWidget(self.set_nav)
+        self.classic_button = QToolButton()
+        self.classic_button.setText("经典处理 · 升级")
+        self.classic_button.setToolTip("沿用 1.2 的调色与蒙版。点击试用摄影处理，可撤销。")
+        self.classic_button.clicked.connect(lambda: self._set_process("photo"))
+        header_layout.addWidget(self.classic_button)
         header_layout.addWidget(self.zoom_label)
         canvas_layout.addWidget(canvas_header)
         canvas_layout.addWidget(self.image_view, 1)
+        self.strength = StrengthBar()
+        self.strength.slider.sliderPressed.connect(lambda: self._begin_interaction("调整力度"))
+        self.strength.slider.valueChanged.connect(self._mix_changed)
+        self.strength.slider.sliderReleased.connect(self._mix_released)
+        canvas_layout.addWidget(self.strength)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         self.workspace_splitter = splitter
@@ -429,6 +514,8 @@ class MainWindow(QMainWindow):
         self.right_panel.setVisible(not enabled)
 
     def _toggle_split_comparison(self, enabled: bool) -> None:
+        if enabled:
+            self.balance_action.setChecked(False)
         self._show_after()
         self.image_view.set_comparison(self.preview_source, enabled)
         if enabled:
@@ -437,9 +524,49 @@ class MainWindow(QMainWindow):
         else:
             self._update_mask_overlay()
 
+    def _toggle_picker(self, enabled: bool) -> None:
+        if enabled:
+            self._show_after()
+            self.split_action.setChecked(False)
+            self.clipping_action.setChecked(False)
+            self.mask_panel.preview_button.setChecked(False)
+            self.mask_panel.paint_button.setChecked(False)
+            self.image_view.setFocus()
+            self.statusBar().showMessage("点选本应为中性灰的区域校正白平衡，按 Esc 或右键取消。")
+        else:
+            self.statusBar().clearMessage()
+        self.image_view.set_gray_picker(enabled)
+
+    def _sample_gray(self, x: float, y: float) -> None:
+        if not self.balance_action.isChecked() or self.preview_source is None or self._loading or self._ai_worker:
+            return
+        try:
+            temperature, tint = sample_neutral(self.preview_source, self.state, x, y)
+        except ValueError as exc:
+            self.statusBar().showMessage(str(exc) + "  按 Esc 取消。")
+            return
+        self.balance_action.setChecked(False)
+        self._flush_history()
+        target = self.state.snapshot()
+        target.basic.temperature, target.basic.tint = temperature, tint
+        if self.history.push(target, "白平衡取样"):
+            self._restore_state(target)
+        self.statusBar().showMessage(f"白平衡取样：色温 {temperature:+d} · 色调 {tint:+d}", 6000)
+
+    def _toggle_clipping(self, enabled: bool) -> None:
+        if enabled:
+            self.balance_action.setChecked(False)
+            self.mask_panel.preview_button.setChecked(False)
+            self.statusBar().showMessage("红色：高光通道溢出 · 蓝色：纯黑 · 按 J 关闭。警示不会导出。", 7500)
+        self.image_view.show_clipping(enabled and not self._showing_before)
+
     def _sync_actions(self) -> None:
         ready = self.loaded_image is not None
         editable = ready and self._ai_worker is None and not self._loading
+        if not editable:
+            self.balance_action.setChecked(False)
+        self.balance_action.setEnabled(editable)
+        self.clipping_action.setEnabled(ready)
         self.adjustments.setEnabled(editable)
         self.adjustments.set_enabled_for_image(editable)
         self.mask_panel.setEnabled(editable)
@@ -449,6 +576,12 @@ class MainWindow(QMainWindow):
         self.open_action.setEnabled(self._ai_worker is None)
         self.recipe_button.setEnabled(editable)
         self.recipe_menu.setEnabled(editable)
+        self.look_panel.setEnabled(editable)
+        self.strength.setEnabled(editable)
+        self.process_menu.setEnabled(editable)
+        self.classic_button.setVisible(ready and self.state.classic)
+        self.classic_button.setEnabled(editable)
+        self.process_actions[self.state.process_version].setChecked(True)
         self.set_nav.setVisible(len(self.photo_set) > 1)
         self.set_picker.setEnabled(editable)
         self.previous_photo.setEnabled(editable and self._photo_index > 0)
@@ -577,9 +710,13 @@ class MainWindow(QMainWindow):
         self._active_interaction = False
         self._showing_before = False
         self._last_ai_prompt = ""
+        self._last_ai_scope = None
         self._ai_details = ""
+        self.render_label.clear()
+        self._end_mix()
         self._last_ai_error = None
         self.ai_panel.clear_session()
+        self.balance_action.setChecked(False)
         self.split_action.setChecked(False)
         self.image_view.clear_image()
         self.image_view._fit_on_resize = True
@@ -601,6 +738,7 @@ class MainWindow(QMainWindow):
                     self.state = EditorState()
                     self.history.reset(self.state, f"打开：{loaded.path.name}")
         self.preview_source = preview
+        self._draft_cache = None
         self._interactive_source = make_preview(preview, self.runtime_settings.interaction_preview_size)
         self.current_preview = preview.copy()
         self.adjustments.set_state(self.state)
@@ -648,7 +786,10 @@ class MainWindow(QMainWindow):
         self._render_generation += 1
         self._render_timer.stop()
         self.preview_source = make_preview(self.loaded_image.pixels, self.runtime_settings.active_preview_size)
+        self._draft_cache = None
         self._interactive_source = make_preview(self.preview_source, self.runtime_settings.interaction_preview_size)
+        self.look_panel.prepare(self.preview_source, self._mix_base if self._mix_look else self.state)
+        self.look_panel.select(self._mix_look)
         self.current_preview = self.preview_source.copy()
         self.image_view.set_image(self.preview_source)
         self.histogram.set_image(self.preview_source)
@@ -772,8 +913,8 @@ class MainWindow(QMainWindow):
 
     def _queue_preview_render(self) -> None:
         self._render_generation += 1
-        if not self._render_timer.isActive():
-            self._render_timer.start()
+        if not self._render_timer.isActive() or self._render_timer.remainingTime() > 16:
+            self._render_timer.start(16)
 
     def _begin_interaction(self, label: str) -> None:
         if self.preview_source is None or self._active_interaction:
@@ -825,7 +966,8 @@ class MainWindow(QMainWindow):
             parameters=parameters,
         )
         if mask_type in {MaskType.SKY, MaskType.SUBJECT, MaskType.SEMANTIC}:
-            confidence = mask_confidence(generate_mask(prepare_mask_source(self.preview_source, self.state), layer), semantic_label or mask_type.value)
+            confidence = mask_confidence(generate_mask(prepare_mask_source(self.preview_source, self.state),
+                                                        layer, legacy=self.state.classic), semantic_label or mask_type.value)
             if confidence <= 0:
                 self.statusBar().showMessage(f"未能可靠识别{names[mask_type]}区域，请手动选择或使用画笔。", 8000)
                 return
@@ -963,6 +1105,10 @@ class MainWindow(QMainWindow):
     def _mask_by_id(self, mask_id: str):
         return next((layer for layer in self.state.masks if layer.id == mask_id), None)
 
+    def _selected_mask_changed(self, mask_id: str) -> None:
+        self.ai_panel.set_scope_target(self._mask_by_id(mask_id))
+        self._update_mask_overlay()
+
     def _update_mask_overlay(self) -> None:
         if self.preview_source is None or self._showing_before or self.split_action.isChecked() or not self.mask_panel.preview_button.isChecked():
             self.image_view.set_mask_overlay(None)
@@ -972,7 +1118,8 @@ class MainWindow(QMainWindow):
             self.image_view.set_mask_overlay(None)
             return
         try:
-            self.image_view.set_mask_overlay(generate_mask(prepare_mask_source(self.preview_source, self.state), layer))
+            self.image_view.set_mask_overlay(generate_mask(prepare_mask_source(self.preview_source, self.state),
+                                                           layer, legacy=self.state.classic))
         except ValueError:
             self.image_view.set_mask_overlay(None)
 
@@ -982,7 +1129,7 @@ class MainWindow(QMainWindow):
         self._flush_history()
         if self.state.is_pristine():
             return
-        self.state = EditorState()
+        self.state = EditorState(process_version=self.state.process_version)
         self.adjustments.set_state(self.state)
         self.mask_panel.set_state(self.state)
         self.watermark_panel.set_state(self.state)
@@ -1055,6 +1202,9 @@ class MainWindow(QMainWindow):
         self.history_list.blockSignals(False)
         self._sync_actions()
         if self.loaded_image is not None:
+            if self._mix_current is not None and self.state != self._mix_current:
+                self._end_mix()
+            self.look_panel.prepare(self.preview_source, self._mix_base if self._mix_look else self.state)
             self._save_session()
 
     def _save_session(self) -> bool:
@@ -1085,11 +1235,21 @@ class MainWindow(QMainWindow):
         if not self.focus_action.isChecked():
             self.settings.setValue("workspace/sizes", self.workspace_splitter.sizes())
         self.settings.sync()
-        self._render_pool.clear()
-        self._render_pool.waitForDone()
+        self.finish_background_work()
         # A local bridge may also be serving Lightroom Classic. Closing this
         # client is not permission to stop that shared service.
         super().closeEvent(event)
+
+    def finish_background_work(self) -> None:
+        """Drain Python runnables before Qt tears down their signal objects."""
+        self._closing = True
+        self._render_timer.stop()
+        self.look_panel.stop()
+        self._render_pool.clear()
+        if self._render_worker is not None:
+            self._render_worker.obsolete.set()
+        self._render_pool.waitForDone()
+        self._task_pool.waitForDone()
 
     def _finish_pending_close(self) -> None:
         if self._close_when_idle and self._ai_worker is None and self._export_worker is None and not self._loading:
@@ -1168,11 +1328,26 @@ class MainWindow(QMainWindow):
             return
         if self._render_in_flight:
             self._render_dirty = True
+            if self._render_worker is not None and not self._render_draft:
+                self._render_worker.obsolete.set()
             return
         generation = self._render_generation
-        fast = self._active_interaction and self._interactive_source is not None
-        source = self._interactive_source if fast else self.preview_source
+        source = self.preview_source
+        # Show a complete, smaller edit before expensive fine rendering. Never
+        # feed this proxy to the exporter, the AI or the next photo adjustment.
+        if self._interactive_source is not None and not self.state.is_pristine():
+            limit = self.runtime_settings.interaction_preview_size
+            edge = interaction_edge(self.state, limit)
+            if self._active_interaction or (self._draft_generation != generation and
+                                            max(source.shape[:2]) > edge * 1.35):
+                source = self._interactive_source
+                if max(source.shape[:2]) > edge:
+                    if self._draft_cache is None or self._draft_cache[0] != edge:
+                        self._draft_cache = (edge, make_preview(source, edge))
+                    source = self._draft_cache[1]
+        self._render_draft = source.shape != self.preview_source.shape
         worker = PreviewRenderWorker(source, self.state, generation)
+        self._render_worker = worker
         self._render_document = self._document_generation
         self._render_started_at = time.perf_counter()
         worker.signals.finished.connect(self._preview_rendered)
@@ -1182,29 +1357,34 @@ class MainWindow(QMainWindow):
 
     def _preview_rendered(self, pixels, generation: int) -> None:
         self._render_in_flight = False
+        self._render_worker = None
         if self._closing:
             return
         stale = generation != self._render_generation
         same_document = getattr(self, "_render_document", self._document_generation) == self._document_generation
         # Publish completed frames during dragging rather than starving the canvas
         # until the mouse stops. Never publish a previous photograph's result.
-        if same_document and (not stale or self._active_interaction):
+        if pixels is not None and same_document and (not stale or self._active_interaction):
             self.current_preview = pixels
             if not self._showing_before:
                 self.image_view.set_image(pixels, (self.preview_source.shape[1], self.preview_source.shape[0]))
                 self.histogram.set_image(pixels)
             elapsed = (time.perf_counter() - self._render_started_at) * 1000
-            label = "交互预览" if self._active_interaction else "精细预览"
+            label = "交互预览" if self._active_interaction else ("快速预览" if self._render_draft else "精细预览")
             self.render_label.setText(f"{label} · {elapsed:.0f} ms")
         if self._render_dirty or stale:
             self._render_dirty = False
-            self._render_timer.start()
+            self._render_timer.start(16)
+        elif self._render_draft and not self._active_interaction:
+            self._draft_generation = generation
+            self._render_timer.start(90)
         if same_document and not self._showing_before and self._ai_worker is None and self._export_worker is None:
             status = "正在调整" if self._active_interaction else ("原始状态" if self.state.is_pristine() else "参数已更新")
             self.statusBar().showMessage(f"{self.loaded_image.description}  ·  {status}")
 
     def _preview_failed(self, details: str, generation: int) -> None:
         self._render_in_flight = False
+        self._render_worker = None
         if self._closing:
             return
         if generation != self._render_generation:
@@ -1220,6 +1400,8 @@ class MainWindow(QMainWindow):
 
     def _show_before(self) -> None:
         if self.preview_source is not None:
+            self.balance_action.setChecked(False)
+            self.image_view.show_clipping(False)
             self._showing_before = True
             self.image_view.set_comparison(None, False)
             self.image_view.set_mask_overlay(None)
@@ -1234,6 +1416,7 @@ class MainWindow(QMainWindow):
                 self.image_view.set_image(self.current_preview, (self.preview_source.shape[1], self.preview_source.shape[0]))
                 self.histogram.set_image(self.current_preview)
             self.image_view.set_comparison(self.preview_source, self.split_action.isChecked())
+            self.image_view.show_clipping(self.clipping_action.isChecked())
             self._update_mask_overlay()
             self.statusBar().showMessage("已恢复编辑结果")
 
@@ -1242,6 +1425,65 @@ class MainWindow(QMainWindow):
             self._show_after()
         else:
             self._show_before()
+
+    def _set_process(self, version: str) -> None:
+        if not self.loaded_image or self._loading or self._ai_worker or self.state.process_version == version:
+            return
+        self._flush_history()
+        target = self.state.snapshot()
+        target.process_version = version
+        self.history.push(target, "经典处理 · 1.2" if target.classic else "摄影处理 · 1.3")
+        self._restore_state(target)
+
+    def _apply_look(self, key, base, target) -> None:
+        if self._loading or not self.loaded_image or self._ai_worker or self._closing:
+            return
+        self._flush_history()
+        if base != self.state and not (self._mix_look and base == self._mix_base and self.state == self._mix_current):
+            self.statusBar().showMessage("当前参数已改变，正在更新调色预览。", 3000)
+            return
+        if target == self.state:
+            return
+        self._show_after()
+        self._start_mix(base, target, LOOKS[key], key)
+        self.history.push(target, f"一键调色：{LOOKS[key]}")
+        self._restore_state(target)
+
+    def _start_mix(self, before, after, label, look=None) -> None:
+        self._mix_base = before.snapshot()
+        self._mix_target = after.snapshot()
+        self._mix_current = after.snapshot()
+        self._mix_look = look
+        self.look_panel.select(look)
+        self.strength.begin(label)
+
+    def _end_mix(self):
+        self._mix_base = self._mix_target = self._mix_current = self._mix_look = None
+        self.look_panel.select(None)
+        self.strength.hide()
+
+    def _mix_changed(self, amount: int) -> None:
+        if self._mix_current is None or self._loading or self._ai_worker:
+            return
+        if self.state != self._mix_current:
+            self._flush_history()
+            self._end_mix()
+            return
+        self.state = mix_adjustments(self._mix_base, self._mix_target, amount)
+        self._mix_current = self.state.snapshot()
+        self._queue_preview_render()
+        if not self._active_interaction:
+            self._sync_mix_controls()
+            self._schedule_history(f"调整力度：{amount}%")
+
+    def _sync_mix_controls(self):
+        self.adjustments.set_state(self.state)
+        self.mask_panel.set_state(self.state)
+        self._update_mask_overlay()
+
+    def _mix_released(self):
+        self._sync_mix_controls()
+        self._finish_interaction(f"调整力度：{self.strength.slider.value()}%")
 
     def _populate_recipes(self) -> None:
         menu = self.recipe_menu
@@ -1292,6 +1534,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"当前调色已与「{name}」一致。", 4000)
             return
         self._flush_history()
+        self._start_mix(self.state, after, "配方")
         self.history.push(after, f"配方：{name}")
         self._restore_state(after)
         self.statusBar().showMessage(f"已应用「{name}」· 可撤销", 5000)
@@ -1347,7 +1590,6 @@ class MainWindow(QMainWindow):
         if self._ai_worker is not None:
             self.ai_panel.add_assistant_message("上一条指令仍在处理中，请稍候。")
             return
-        self._last_ai_prompt = prompt
         self._flush_history()
         self.runtime_settings = self.settings_manager.runtime()
         budget = self.usage_manager.status()
@@ -1387,6 +1629,9 @@ class MainWindow(QMainWindow):
             api_key,
             self.mask_panel.selected_mask_id,
         )
+        worker.only_selected = self.ai_panel.scope.isChecked()
+        self._last_ai_prompt = prompt
+        self._last_ai_scope = self.mask_panel.selected_mask_id if worker.only_selected else None
         self._ai_worker = worker
         self._ai_before_state = self.state.snapshot()
         self._ai_document = self._document_generation
@@ -1468,6 +1713,10 @@ class MainWindow(QMainWindow):
             self._sync_actions()
             self._finish_pending_close()
             return
+        if result.state != self.state:
+            self._start_mix(self.state, result.state, "AI 调色")
+            self._show_after()
+            self.mask_panel.preview_button.setChecked(False)
         self.state = result.state
         self.adjustments.set_state(self.state)
         self.mask_panel.set_state(self.state)
@@ -1487,7 +1736,12 @@ class MainWindow(QMainWindow):
             self._start_preview_render()
         self.ai_panel.set_result_info(result.provider_name, True)
         self._refresh_ai_status(result.provider_name)
-        self.ai_panel.add_assistant_message(result.final_plan.summary if getattr(result, "has_changes", True) else "方案未改变当前调整。可换一个更具体的要求，或直接手动调整。")
+        if self._ai_before_state == self.state:
+            self.ai_panel.add_assistant_message("方案未改变当前调整。可换一个更具体的要求，或直接手动调整。")
+        else:
+            summary = result.final_plan.summary
+            applied = _visible_adjustments(self._ai_before_state, self.state)
+            self.ai_panel.add_assistant_message(f"{summary}\n{applied}\n画布下方可调力度，按 C 对比原图。")
         for warning in getattr(result, "warnings", []):
             self.ai_panel.add_assistant_message(warning)
         details = [
@@ -1502,11 +1756,11 @@ class MainWindow(QMainWindow):
         if result.created_masks:
             details.append("\n创建蒙版：\n- " + "\n- ".join(result.created_masks))
         if getattr(result, "warnings", []):
-            details.append("\n未执行的区域：\n- " + "\n- ".join(result.warnings))
+            details.append("\n效果提示：\n- " + "\n- ".join(result.warnings))
         if result.unsupported_operations:
-            warning = f"有 {len(result.unsupported_operations)} 项原生 Lightroom 操作无法应用，详见调整详情。其他有效操作已执行。"
+            warning = f"已跳过 {len(result.unsupported_operations)} 项不适用的操作，详见调整详情。"
             self.ai_panel.add_assistant_message(warning)
-            details.append("\n未支持的 JarvisArt 操作：\n- " + "\n- ".join(result.unsupported_operations))
+            details.append("\n未应用的操作：\n- " + "\n- ".join(result.unsupported_operations))
         self._ai_details = "\n".join(details)
         self._sync_actions()
         self._finish_pending_close()
@@ -1560,6 +1814,7 @@ class MainWindow(QMainWindow):
             previous_edge = self.runtime_settings.active_preview_size
             self.runtime_settings = self.settings_manager.runtime()
             if self.preview_source is not None:
+                self._draft_cache = None
                 self._interactive_source = make_preview(self.preview_source, self.runtime_settings.interaction_preview_size)
             self._update_preview_quality_actions()
             if self.loaded_image is not None and previous_edge != self.runtime_settings.active_preview_size:
@@ -1573,6 +1828,12 @@ class MainWindow(QMainWindow):
 
     def _retry_ai_request(self) -> None:
         if self._last_ai_prompt and self._ai_worker is None:
+            scope = self.mask_panel.selected_mask_id if self.ai_panel.scope.isChecked() else None
+            if scope != self._last_ai_scope:
+                self.ai_panel.add_assistant_message("选区或局部限制已改变，未重试。请确认范围后重新发送。")
+                if not self.ai_panel.input.toPlainText().strip():
+                    self.ai_panel.input.setPlainText(self._last_ai_prompt)
+                return
             self._run_ai_edit(self._last_ai_prompt)
 
     def _show_ai_usage(self) -> None:

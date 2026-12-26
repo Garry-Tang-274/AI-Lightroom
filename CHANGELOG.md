@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 - 2026-12-26 — Photographic processing / 摄影处理
+
+- New tone, colour, curves and edge-aware detail process, with a reversible classic mode for saved work. / 新版明暗、色彩、曲线与边缘细节处理，旧记录沿用可切换的经典模式。
+- Four adaptive local looks, amount control for looks/recipes/AI, gray sampler and clipping guides. / 四种自适应本地调色，支持调色、配方及 AI 力度调节，新增取灰和溢出检查。
+- Improved sky and road selections, local-only AI targeting and feedback on clipping, unchanged pixels and unsupported operations. / 改进天空和道路选区，支持将 AI 限制在单个蒙版，并报告溢出、无像素变化和跳过项。
+- Calibrated JarvisArt preview white balance, preserved omitted HSL values, and added progressive previews. / 校正 JarvisArt 预览白平衡，保留未指定的 HSL 值，复杂调整先显示快速预览再细化。
+- [Guide and limits / 使用与限制](docs/RELEASE_1_3.md)
+
 ## 1.2.0 - 2026-11-27 — Photo Sets & Reusable Looks / 照片组与调色配方
 
 - Added multi-select opening and multi-photo drag-and-drop, title-bar navigation, `Alt+←` / `Alt+→`, and a photo-picker counter. Revisiting a photo in the current set resumes its own state/history; first recovery from saved work still asks for confirmation.<br>

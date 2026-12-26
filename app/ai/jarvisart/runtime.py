@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.ai.errors import AIRequestError
+from app.ai.jarvisart.preview_context import preview_instruction
 from app.ai.jarvisart.schemas import JarvisArtNativePlan
 from app.ai.jarvisart.service import JarvisArtServiceManager
 from app.ai.jarvisart.support_matrix import operation_support
@@ -102,7 +103,7 @@ class LocalJarvisArtRuntime(JarvisArtRuntime):
                 temp_path = Path(handle.name)
             request = Request(
                 self.manager.endpoint + "/develop_settings",
-                data=json.dumps({"photo_path": str(temp_path), "prompt": instruction}).encode("utf-8"),
+                data=json.dumps({"photo_path": str(temp_path), "prompt": preview_instruction(instruction, state)}).encode("utf-8"),
                 headers={"Content-Type": "application/json", "Accept": "text/plain"}, method="POST",
             )
             # Local quantized models can take several minutes on consumer
@@ -110,7 +111,7 @@ class LocalJarvisArtRuntime(JarvisArtRuntime):
             # reliable local result over a cloud-style short request deadline.
             self.check_cancelled()
             self.on_request_started()
-            with urlopen(request, timeout=300.0) as response:
+            with urlopen(request, timeout=600.0) as response:
                 lua = response.read().decode("utf-8", errors="replace")
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:800]
@@ -158,7 +159,13 @@ def parse_jarvisart_lua(lua: str) -> JarvisArtNativePlan:
                 raise _invalid_native_output(f"{parameter}: {exc}") from exc
             curves.append({"channel": curve_channels[parameter], "points": points})
             continue
+        match = re.fullmatch(r"(Hue|Saturation|Luminance)Adjustment(Red|Orange|Yellow|Green|Aqua|Blue|Purple|Magenta)", parameter)
         value = _lua_number(raw_value)
+        if match:
+            if value is None or raw_value in {"true", "false"}:
+                raise _invalid_native_output(f"{parameter} 需要数值，返回的类型不正确。")
+            hsl.setdefault(match.group(2).lower(), {})[match.group(1).lower()] = value
+            continue
         if value is None:
             support = operation_support(parameter)
             if support.supported and support.target is None:
@@ -168,12 +175,7 @@ def parse_jarvisart_lua(lua: str) -> JarvisArtNativePlan:
             reason = "需要 Lightroom 专有镜头或相机配置文件" if parameter in {"LensProfileSetup", "LensProfileName", "CameraProfile"} else support.reason
             unsupported.append({"operation": parameter, "reason": reason})
             continue
-        match = re.fullmatch(r"(Hue|Saturation|Luminance)Adjustment(Red|Orange|Yellow|Green|Aqua|Blue|Purple|Magenta)", parameter)
-        if match:
-            field = {"Hue": "hue", "Saturation": "saturation", "Luminance": "luminance"}[match.group(1)]
-            hsl.setdefault(match.group(2).lower(), {})[field] = value
-        else:
-            global_adjustments.append({"parameter": parameter, "value": value})
+        global_adjustments.append({"parameter": parameter, "value": value})
     return JarvisArtNativePlan.model_validate({
         "summary": "JarvisArt 已生成本地 Lightroom 调整方案。",
         "reasoning_summary": "已解析 Lightroom Develop 参数；可执行项交由本地渲染，未支持项单独报告。",

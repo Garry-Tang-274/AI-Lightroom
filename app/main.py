@@ -85,7 +85,12 @@ def main() -> int:
             app.exit(0 if success else 2)
 
         QTimer.singleShot(800, finish_smoke_test)
-    return app.exec()
+    try:
+        return app.exec()
+    finally:
+        # app.exit() in the hidden package probe bypasses closeEvent. Do not
+        # leave a local health check or thumbnail thread to interpreter exit.
+        window.finish_background_work()
 
 
 if __name__ == "__main__":

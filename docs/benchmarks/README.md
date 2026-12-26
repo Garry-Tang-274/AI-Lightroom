@@ -1,4 +1,29 @@
-# Renderer v1.2 benchmark / v1.2 渲染性能实测
+# Renderer benchmarks / 渲染性能实测
+
+## v1.3 photographic process / 新版摄影处理
+
+Paired CPU medians in milliseconds, 1280 × 853 px. Each implementation was warmed once, then measured five times in alternating order using the same seed-7 RGB uint8 noise frame. The comparison loads the 1.2 image processor from Git; shared helpers (including the radial mask helper) are from the current checkout. New equations intentionally change pixels. This is not an AI inference, export or end-to-end UI benchmark.
+
+下表是 1280 × 853 像素 CPU 渲染中位数，单位为毫秒。两套实现各预热一次，以同一张种子为 7 的 RGB uint8 噪声图交替运行，各测五次。基线从 Git 读取 1.2 的图像处理文件；辅助模块（包括径向蒙版）使用当前工作树版本。新版公式特意改变了像素输出。此表不测 AI 推理、导出或界面端到端延迟。
+
+| Case / 项目 | 1.2 (ms) | 1.3 (ms) |
+| --- | ---: | ---: |
+| Contrast / 对比度 | 61.01 | 47.30 |
+| Exposure, contrast, highlights and clarity / 曝光、对比、高光和清晰度 | 261.97 | 111.72 |
+| Basic plus blue HSL / 基础调整加蓝色 HSL | 343.35 | 210.86 |
+| Multiple HSL channels, curve, dehaze and radial layer / 多通道 HSL、曲线、去朦胧与径向局部调整 | 1232.19 | 925.81 |
+
+Windows 11 build 26300 · Intel Core Ultra 9 275HX · Python 3.12.10 · NumPy 2.5.1 · OpenCV 4.14.0 (24 threads / 24 线程). Absolute timings vary with background load. Reproduce in the source checkout with Git history, not the portable ZIP. / 实际时间取决于后台负载。请在含 Git 历史的源码目录复测，非便携版目录。
+
+```powershell
+.venv\Scripts\python.exe docs\benchmarks\render_v1_2.py --baseline-ref v1.2.0 --edges 1280 --repeats 5 --output temp\render-v13.json
+```
+
+Quality checks are separate. For an 8-bit neutral ramp at +1 EV and Highlights −60, inputs 190–255 produced **1** distinct output level under the classic process and **51** under the new process. This is roll-off for still-distinct input values, not restoration of data already clipped in a file. The compatibility process matched the unmodified 1.2 Git archive in 42 pixel comparisons (six photographs and a ramp, six states each).
+
+画质另行检查。在 8 位灰阶图上设置曝光 +1 EV、高光 −60，输入 190–255 的灰阶经经典处理只剩 **1** 级，新版保留 **51** 级。这是对原本仍有差别的亮部做柔和过渡，并非找回文件中已截断的信息。六张照片和一张灰阶图各测六种状态，经典模式与独立运行的 1.2 Git 归档共 42 项像素对照一致。
+
+## Historical v1.2 benchmark / 历史 v1.2 渲染实测
 
 The v1.2 renderer reduces full-image temporary allocations, uses a native float32 luminance pass, skips unused tonal calculations for contrast-only edits, and processes HSL in contiguous channels. The editing equations and full-resolution export path remain unchanged.
 

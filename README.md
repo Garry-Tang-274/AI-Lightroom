@@ -16,12 +16,16 @@ AI Lightroom 是一款 Windows 桌面照片编辑器，提供非破坏性的传�
 
 **Start here / 使用入口:** [Windows release](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) · [Manual and text-guided workflows / 手动与文字调色](docs/EDITING_WORKFLOWS.md) · [中文指南](docs/GETTING_STARTED_zh-CN.md)
 
-Version **1.2.0 — Photo Sets & Reusable Looks** adds multi-photo navigation, saved grading recipes, changed-parameter review, visible AI stages and elapsed time, EXIF privacy controls, and faster CPU rendering. See [release notes / 发布说明](docs/RELEASE_1_2.md).
+**1.3.0 — Photographic processing.** Try the four local looks on your own photo, tune the amount from 0 to 150%, and compare with `C`. Pick neutral gray with `W` or check clipping with `J`. New photos use the revised tone, colour and detail controls; restored older sessions keep their original processing. [What's new and how to compare](docs/RELEASE_1_3.md).
 
-**1.2.0 — 照片组与调色配方**带来多照片切换、可保存的调色配方、已改参数筛选、真实 AI 阶段与计时、EXIF 隐私开关，以及更快的 CPU 渲染。详见[发布说明](docs/RELEASE_1_2.md)。
+**1.3.0 — 摄影处理。** 在左侧试四种根据当前照片计算的调色方向，下方调节 0–150% 力度，按 `C` 对比。`W` 取灰校正白平衡，`J` 检查高光与黑位。新照片默认使用新版明暗、色彩与细节处理，旧记录保留原效果。[新功能与对比教程](docs/RELEASE_1_3.md)。
 
 ## Features / 功能
 
+- One-click Natural, Soft Portrait, Clear Landscape and Cool Documentary looks run locally without a model. Switch directly to compare alternatives without stacking them. Use the amount slider after a look, recipe or AI edit.<br>
+  一键调色包含自然校正、柔和人像、通透风光和冷峻纪实，无需模型。直接切换可比较不同方案，不会重复叠加。调色方向、配方和 AI 编辑都能调节本次力度。
+- Select a mask, check **只调整 / Only this mask** in AI Assistant, and ask for a local correction. Compatible controls are scoped locally; unrelated edits are skipped and listed, even when a model only offers global parameters.<br>
+  选中蒙版后，在 AI 助手勾选**只调整**，再提出局部要求。即使模型只给全局参数，软件也只把兼容部分应用到该选区，并列出跳过项。
 - Background JPG/PNG loading, multi-select/drag-and-drop photo sets, per-photo edit/history recovery, zoom, histogram, draggable before/after comparison, and focus mode.<br>
   支持 JPG/PNG 后台载入、多选或拖入照片组、每张照片独立的编辑/历史恢复、缩放、直方图、可拖动的左右对比与专注模式。
 - Searchable, collapsible adjustment groups: tone, colour, HSL, curves, grading, detail/noise, effects, optics, geometry, and calibration. Separate **调色 / Adjustments** and **AI 助手 / AI Assistant** tabs give each workflow room.<br>
@@ -153,6 +157,8 @@ Choose **Custom / OpenAI-compatible API** in Settings and supply a Provider Name
 | `Ctrl+Y` or `Ctrl+Shift+Z` | Redo / 重做 |
 | `\` or hold **Original** | Before/after / 原图对比 |
 | `C` | Draggable before/after split / 可拖动左右对比 |
+| `W` | Neutral gray picker; Esc cancels / 白平衡取灰，Esc 取消 |
+| `J` | Preview highlight and black clipping / 预览高光与纯黑警示 |
 | `Ctrl+Tab` | Toggle focus mode / 切换专注模式 |
 | `F` / `1` | Fit / 100% / 适合窗口 / 100% |
 | `Ctrl+,` | Settings / 设置 |

@@ -197,6 +197,7 @@ class ParameterSlider(QWidget):
         self.slider.setRange(spec.minimum, spec.maximum)
         self.slider.reset_value = round(spec.default * spec.scale)
         self.slider.setValue(self.slider.reset_value)
+        self._current = spec.default
         self.value_label.setValue(spec.default * spec.display_multiplier)
         self.setToolTip(f"{spec.label} / {spec.key.replace('_', ' ').title()}\n双击滑块恢复默认值 {spec.default * spec.display_multiplier:g}{spec.suffix}")
         self.label.setBuddy(self.value_label)
@@ -221,7 +222,7 @@ class ParameterSlider(QWidget):
         self._update_modified()
 
     def is_modified(self) -> bool:
-        return self.slider.value() != self.slider.reset_value
+        return self._current != self.spec.default
 
     def _update_modified(self) -> None:
         modified = self.is_modified()
@@ -235,19 +236,21 @@ class ParameterSlider(QWidget):
         if not self.is_modified():
             return
         self.interaction_started.emit(self.spec.key)
-        self.slider.setValue(self.slider.reset_value)
+        if self.slider.value() == self.slider.reset_value:
+            self._emit_value(self.slider.reset_value)
+        else:
+            self.slider.setValue(self.slider.reset_value)
         self.interaction_finished.emit(self.spec.key)
 
     def _emit_value(self, raw: int) -> None:
         value = raw / self.spec.scale
-        self.value_label.blockSignals(True)
-        self.value_label.setValue(value * self.spec.display_multiplier)
-        self.value_label.blockSignals(False)
+        self._update_label(value)
         self._update_modified()
         self.value_changed.emit(self.spec.key, self.slider.value() / self.spec.scale)
 
     def _spin_value_changed(self, value: float) -> None:
         value /= self.spec.display_multiplier
+        self._current = value
         self.slider.blockSignals(True)
         self.slider.setValue(round(value * self.spec.scale))
         self.slider.blockSignals(False)
@@ -262,8 +265,14 @@ class ParameterSlider(QWidget):
         self._update_modified()
 
     def _update_label(self, value: float) -> None:
+        self._current = value
+        # AI and strength blending may land between the integer slider ticks.
+        shown = value * self.spec.display_multiplier
+        base = 2 if self.spec.scale / self.spec.display_multiplier != 1 else 0
+        decimals = max(base, len(f"{shown:.4f}".rstrip("0").partition(".")[2]))
         self.value_label.blockSignals(True)
-        self.value_label.setValue(value * self.spec.display_multiplier)
+        self.value_label.setDecimals(decimals)
+        self.value_label.setValue(shown)
         self.value_label.blockSignals(False)
 
 
