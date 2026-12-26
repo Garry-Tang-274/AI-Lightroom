@@ -16,7 +16,7 @@ AI Lightroom 是一款 Windows 桌面照片编辑器：传统参数调色与自�
 
 **[中文新手完整指南](docs/GETTING_STARTED_zh-CN.md)** · [English getting-started guide](docs/GETTING_STARTED.md)
 
-日常使用可先看[手动修图与文字调色示例](docs/EDITING_WORKFLOWS.md)。**1.3.0 摄影处理**的变化、旧照片升级与对比方法见[中英双语说明](docs/RELEASE_1_3.md)。
+日常使用可先看[同一场日落，三张照片：配方与逐张调整](docs/EDITING_WORKFLOWS.md)。**1.3.0 摄影处理**的变化、旧照片升级与对比方法见[中英双语说明](docs/RELEASE_1_3.md)。
 
 ## 已支持的功能
 
@@ -60,17 +60,17 @@ AI Lightroom 是一款 Windows 桌面照片编辑器：传统参数调色与自�
 
 工具栏的 **低清预览 / 高清预览** 按钮可以立即切换工作画布；也可在 **文件 → 设置 → 性能与导出** 中选择。
 
-拖动期间临时使用快速预览：默认**平衡**模式最长边为 **1280 px**，**省电**为 **768 px**，**精细交互**为 **1600 px**，可在**设置 → 性能与导出 → 性能模式**选择。松手恢复所选质量，不影响 AI 发送质量和最终全尺寸导出。画布的 100% 指工作预览像素。
+**设置 → 性能与导出 → 性能模式**控制拖动时的预览长边上限：默认**平衡**为 **1280 px**，**省电**为 **768 px**，**精细交互**为 **1600 px**。复杂调色时临时预览可能更小，松手恢复所选质量，不影响 AI 发送质量和全尺寸导出。画布的 100% 指工作预览像素。
 
 - **自动（默认）**：云端 Provider 默认低清，减少上传和费用；**JarvisArt Local GGUF** 默认高清，因为它在本机运行。
 - **低清** 默认最长边为 1536 px；**高清** 默认最长边为 3072 px；两个数值都可以修改。
-- “发送给 AI 的图像质量”可独立选择“跟随画布 / 始终低清 / 始终高清”。发生视觉分析时，AI 只会收到该大小的 JPEG 预览，不会收到原始全分辨率照片。
+- “发送给 AI 的图像质量”可独立选择“跟随画布 / 始终低清 / 始终高清”。视觉请求附上按该上限生成的 JPEG 预览，不发送原始文件。较小照片的预览可能与原图尺寸相同。
 - “弱一点”“退一点”这类纯文字增量请求可能不会再传图，这是为了延续已有的费用保护；需要重新看图时请明确说“重新看看”。
 
 ## 隐私、费用与许可
 
 - 不配置 API Key 也可以完整手动修图。
-- 云端 AI 只接收缩小的 JPEG 预览和当前编辑状态；原始全分辨率照片始终保留在本机。
+- 云端请求可能包含指令、编辑状态和近期编辑记录。视觉请求另附尺寸受限的 JPEG 预览，不发送原始文件。有些文字增量调整不附图片。开启复检后，模型可额外请求一次检查，并附上更新后的预览。
 - AI 面板显示实际处理阶段与耗时，不伪造进度百分比。取消后不应用结果；已发送的云端请求仍可能计费，本地模型也可能仍在运行。失败不会自动重试。
 - **设置 → 性能与导出 → 导出 EXIF**默认保留拍摄信息，可能含 GPS。分享前取消此项，新导出的照片将去除摄影 EXIF，包括其中的 GPS。
 - API Key 存在 Windows Credential Manager，不写入源码、日志、发布包或 Git。
@@ -79,7 +79,7 @@ AI Lightroom 是一款 Windows 桌面照片编辑器：传统参数调色与自�
 
 ## 文档
 
-- [使用指南](docs/USER_GUIDE_zh-CN.md) · [1.2 发布说明](docs/RELEASE_1_2.md) · [渲染器配对性能实测](docs/benchmarks/README.md)
+- [使用指南](docs/USER_GUIDE_zh-CN.md) · [1.3 发布说明](docs/RELEASE_1_3.md) · [1.2 发布说明](docs/RELEASE_1_2.md) · [渲染器配对性能实测](docs/benchmarks/README.md)
 - [中文新手完整指南](docs/GETTING_STARTED_zh-CN.md) · [English getting-started guide](docs/GETTING_STARTED.md)
 - [安装包说明](docs/INSTALLER_zh-CN.md) · [Installer guide (English)](docs/INSTALLER.md)
 - [JarvisArt 本地部署与连接说明](docs/JARVISART_zh-CN.md)

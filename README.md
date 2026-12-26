@@ -14,7 +14,7 @@ AI Lightroom 是一款 Windows 桌面照片编辑器，提供非破坏性的传�
 
 ![AI Lightroom interface / AI Lightroom 界面](docs/assets/application-shell.png)
 
-**Start here / 使用入口:** [Windows release](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) · [Manual and text-guided workflows / 手动与文字调色](docs/EDITING_WORKFLOWS.md) · [中文指南](docs/GETTING_STARTED_zh-CN.md)
+**Start here / 使用入口:** [Windows release](https://github.com/Garry-Tang-274/AI-Lightroom/releases/latest) · [Edit a sunset series / 同一场日落，三张照片](docs/EDITING_WORKFLOWS.md) · [中文指南](docs/GETTING_STARTED_zh-CN.md)
 
 **1.3.0 — Photographic processing.** Try the four local looks on your own photo, tune the amount from 0 to 150%, and compare with `C`. Pick neutral gray with `W` or check clipping with `J`. New photos use the revised tone, colour and detail controls; restored older sessions keep their original processing. [What's new and how to compare](docs/RELEASE_1_3.md).
 
@@ -41,7 +41,7 @@ AI Lightroom 是一款 Windows 桌面照片编辑器，提供非破坏性的传�
 - Provider registry: JarvisArt Local GGUF, Gemini, OpenAI, Qwen/DashScope, DeepSeek text adjustments, Custom OpenAI-compatible API, and Offline Mock.<br>
   Provider 注册表包括 JarvisArt Local GGUF、Gemini、OpenAI、Qwen/DashScope、DeepSeek 文本增量、Custom OpenAI-compatible API 与 Offline Mock。
 - Cloud safeguards: no automatic retry, one cloud request per user action by default, and a local daily safety limit.<br>
-  云端安全措施：默认不自动重试、一次用户操作最多发起一次云端请求，并提供本地每日安全上限。
+  云端请求不自动重试。默认每次操作最多请求一次，另有本地每日安全上限。
 
 ## Installation / 安装
 
@@ -74,9 +74,9 @@ Use the **Low preview / High preview** button in the toolbar, or **File → Sett
 
 使用工具栏的**低清预览 / 高清预览**按钮，或进入**文件 → 设置 → 性能与导出**选择工作预览尺寸。高清会重建更大的本地预览；需要视觉分析时，AI 会收到按独立“AI 图像质量”设置生成的 JPEG 预览。
 
-While dragging, the editor uses a fast preview capped at 1280 px in the default **Balanced** mode. **Battery** uses 768 px and **Fine interaction** uses 1600 px; choose under **Settings → Performance & Export → Performance mode**. Releasing restores the selected working quality. This temporary interaction size does not lower AI input quality or full-resolution export. The 100% canvas view refers to working-preview pixels.
+**Settings → Performance & Export → Performance mode** sets the longest edge during a drag: up to 1280 px for **Balanced** (default), 768 px for **Battery** or 1600 px for **Fine interaction**. Complex edits can use a smaller temporary preview. Releasing restores the selected working quality. This does not lower AI input quality or full-resolution export. The 100% canvas view refers to working-preview pixels.
 
-拖动时临时使用快速预览：默认**平衡**模式最长边为 1280 px，**省电**为 768 px，**精细交互**为 1600 px，可在**设置 → 性能与导出 → 性能模式**选择。松手后恢复所选工作质量；这个交互尺寸不会降低 AI 发送质量或全分辨率导出质量。画布的 100% 指工作预览像素。
+**设置 → 性能与导出 → 性能模式**控制拖动时的预览长边上限：默认**平衡**为 1280 px，**省电**为 768 px，**精细交互**为 1600 px。复杂调色时临时预览可能更小，松手恢复所选质量，不影响 AI 发送质量和全尺寸导出。画布的 100% 指工作预览像素。
 
 - **Automatic / 自动** (default / 默认): cloud providers use low quality to limit transfer and cost; **JarvisArt Local GGUF** uses high quality because it runs locally.<br>
   云端 Provider 使用低清以控制传输量和费用；**JarvisArt Local GGUF** 在本机运行，默认使用高清。
@@ -133,14 +133,14 @@ Choose **Custom / OpenAI-compatible API** in Settings and supply a Provider Name
 
 - The editor works with no API key.<br>
   不配置 API Key 也可完整使用编辑器。
-- Cloud calls send only a configured capped JPEG preview and edit state, never the original full-resolution image.<br>
-  云端调用只发送受尺寸限制的 JPEG 预览和编辑状态，绝不发送原始全分辨率照片。
+- Cloud requests can include your instruction, editing state and recent edit history. Visual requests add a size-limited JPEG preview, not the original file. Some text adjustments skip the image.<br>
+  云端请求可能包含指令、编辑状态和近期编辑记录。视觉请求另附尺寸受限的 JPEG 预览，不发送原始文件。有些文字增量调整不附图片。
 - Real local JarvisArt and Offline Mock do not use the cloud budget manager. Mock is a blocked development fixture, not an image-analysis option.<br>
   真实本地 JarvisArt 与 Offline Mock 不使用云端预算管理器。Mock 是被阻止的开发固定样例，不是图像分析选项。
 - API keys are stored separately in Windows Credential Manager (environment variables can override them), never in project configuration, logs, release packages, or source control.<br>
   API Key 单独存储在 Windows Credential Manager 中（可由环境变量覆盖），绝不写入项目配置、日志、发布包或版本控制。
-- A cancelled cloud request may already have reached the provider and may count as one call.<br>
-  被取消的云端请求可能已经到达服务商，仍可能计为一次调用。
+- If you enable reinspection, the model can request one additional check with an updated preview. A cancelled request may still be billed.<br>
+  开启复检后，模型可额外请求一次检查，并附上更新后的预览。取消已发出的请求仍可能计费。
 - AI shows the observed processing stage and elapsed time, not a guessed completion percentage. Cancelled results are not applied; a local model may continue running until its current request finishes.<br>
   AI 显示实际处理阶段与已用时间，不猜测完成百分比。取消后不应用结果；本地模型可能仍会继续执行已经发出的请求。
 - Before sharing a photo, use **Settings → Performance & Export → Export EXIF** to turn off **保留拍摄信息（可能含 GPS 位置） / Keep photographic information (may include GPS)**. It is enabled by default; disabling it omits photographic EXIF, including GPS, from new exports.<br>
@@ -169,7 +169,7 @@ Choose **Custom / OpenAI-compatible API** in Settings and supply a Provider Name
 
 ## Documentation / 文档
 
-- [1.2 release notes / 1.2 发布说明](docs/RELEASE_1_2.md) · [Paired renderer benchmark / 渲染器配对实测](docs/benchmarks/README.md)
+- [1.3 release notes / 1.3 发布说明](docs/RELEASE_1_3.md) · [1.2 release notes / 1.2 发布说明](docs/RELEASE_1_2.md) · [Paired renderer benchmark / 渲染器配对实测](docs/benchmarks/README.md)
 - [Getting started / 新手指南](docs/GETTING_STARTED.md) · [中文新手完整指南](docs/GETTING_STARTED_zh-CN.md)
 - [Installer guide / 安装包说明](docs/INSTALLER.md) · [中文安装包说明](docs/INSTALLER_zh-CN.md)
 - [User guide / 使用指南](docs/USER_GUIDE.md) · [中文使用指南](docs/USER_GUIDE_zh-CN.md)

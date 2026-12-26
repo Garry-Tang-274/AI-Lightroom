@@ -42,9 +42,9 @@ The toolbar menu labelled **Low preview** or **High preview** changes the visibl
 | Low | Default maximum edge: 1536 px. Faster, economical for cloud vision. |
 | High | Default maximum edge: 3072 px. More local memory/CPU, more visual detail. |
 
-The **AI input image quality** control is independent: choose **Follow canvas**, **Always low**, or **Always high**. When a request requires visual analysis, the provider receives a JPEG at that chosen maximum edge. It never receives the original full-resolution photo.
+The **AI input image quality** control is independent: choose **Follow canvas**, **Always low**, or **Always high**. Visual requests use a rendered JPEG capped at that edge, not the original file. A small photo can retain its original dimensions. Cloud requests may include the instruction, edit state and recent edit history.
 
-Dragging temporarily uses a fast preview, then restores the chosen quality on release. Its maximum edge follows **Settings → Performance & Export → Performance mode**: Balanced (default) is 1280 px, Battery is 768 px, and Fine interaction is 1600 px. This does not reduce the AI request's configured image quality or the full-resolution export. The canvas 100% view is relative to working-preview pixels.
+Dragging temporarily uses a fast preview, then restores the chosen quality on release. Its maximum edge follows **Settings → Performance & Export → Performance mode**: Balanced (default) is 1280 px, Battery is 768 px, and Fine interaction is 1600 px. Complex edits can reduce this temporary size further. This does not reduce the AI request's configured image quality or the full-resolution export. The canvas 100% view is relative to working-preview pixels.
 
 Small follow-ups such as “make it a little weaker” can be state-aware text requests and may deliberately omit an image. Say “look again at the current result” when a fresh visual inspection is needed.
 
